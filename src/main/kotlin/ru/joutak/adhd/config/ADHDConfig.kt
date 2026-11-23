@@ -4,6 +4,7 @@ import org.bukkit.Bukkit
 import org.bukkit.configuration.file.YamlConfiguration
 import ru.joutak.adhd.ADHDPlugin
 import ru.joutak.adhd.config.map.loader.MapMetaLoader
+import ru.joutak.adhd.config.map.loader.concrete.GiftsMapMetaLoader
 import ru.joutak.adhd.config.map.loader.concrete.MemoryMapMetaLoader
 import ru.joutak.adhd.config.map.loader.concrete.OvertakeMapMetaLoader
 import ru.joutak.adhd.config.map.loader.concrete.PVPMapMetaLoader
@@ -16,6 +17,7 @@ import ru.joutak.adhd.config.map.meta.MapMeta
 import ru.joutak.adhd.game.concrete.RGLightGame
 import ru.joutak.adhd.game.mode.Mode
 import ru.joutak.adhd.game.mode.loader.concrete.CasinoModeMetaLoader
+import ru.joutak.adhd.game.mode.loader.concrete.GiftsModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.KnightsModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.OvertakeModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.PVPModeMetaLoader
@@ -41,6 +43,7 @@ object ADHDConfig {
         Pair("Casino", CasinoModeMetaLoader()),
         Pair("Overtake", OvertakeModeMetaLoader()),
         Pair("TntBows", TntBowsModeMetaLoader()),
+        Pair("Gifts", GiftsModeMetaLoader()),
         Pair("RGLight", null),
         Pair("Parkour", null)
     )
@@ -190,6 +193,7 @@ object ADHDConfig {
         mapMetaLoaders["rglight"] = RGLightMapMetaLoader()
         mapMetaLoaders["parkour"] = ParkourMapMetaLoader()
         mapMetaLoaders["tnt_bows"] = TntBowsMapMetaLoader()
+        mapMetaLoaders["gifts"] = GiftsMapMetaLoader()
     }
 
     fun loadModes() {

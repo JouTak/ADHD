@@ -191,3 +191,23 @@ maps:
         z: 3342
         yaw: -90
         pitch: 0
+
+  7:
+    meta:
+      gifts:
+        material: QUARTZ_BLOCK
+        size: 96
+        y: 63
+    spawns:
+      0:
+        x: 256
+        y: 64
+        z: 254
+        yaw: 0
+        pitch: 0
+      1:
+        x: 256
+        y: 64
+        z: 258
+        yaw: 180
+        pitch: 0

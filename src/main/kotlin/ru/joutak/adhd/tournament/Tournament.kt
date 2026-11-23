@@ -14,6 +14,7 @@ import ru.joutak.adhd.game.Game
 import ru.joutak.adhd.game.GameInfo
 import ru.joutak.adhd.game.GameState
 import ru.joutak.adhd.game.concrete.casino.CasinoGame
+import ru.joutak.adhd.game.concrete.GiftsGame
 import ru.joutak.adhd.game.concrete.KnightsGame
 import ru.joutak.adhd.game.concrete.MemoryGame
 import ru.joutak.adhd.game.concrete.PVPGame
@@ -48,6 +49,11 @@ class Tournament(
 ) {
 
     val originalParticipants: List<UUID> = participants.toList()
+
+    private companion object {
+        /** Ticks between the final result message and the teleport back to the lobby. */
+        const val CEREMONY_TO_LOBBY_DELAY_TICKS = 40L
+    }
 
     private val leftAtMs = mutableMapOf<UUID, Long>()
 
@@ -348,6 +354,7 @@ class Tournament(
                     "RGLight" -> RGLightGame()
                     "Parkour" -> ParkourGame()
                     "TntBows" -> TntBowsGame()
+                    "Gifts" -> GiftsGame()
                     else -> error("No such mode...")
                 }
 
@@ -580,8 +587,6 @@ class Tournament(
 
         world.setGameRule(GameRules.PVP, false)
 
-        val spawn = Location(world, ADHDConfig.ceremonySpawnPoint.x, ADHDConfig.ceremonySpawnPoint.y, ADHDConfig.ceremonySpawnPoint.z, ADHDConfig.ceremonySpawnPoint.yaw, ADHDConfig.ceremonySpawnPoint.pitch)
-
         for (uuid in participants) {
             val player = Bukkit.getPlayer(uuid) ?: continue
 
@@ -603,9 +608,21 @@ class Tournament(
             player.inventory.clear()
 
             player.fireTicks = 0
-
-            player.teleport(spawn)
         }
+
+        // The generated world has no floor at the ceremony point, so players are sent
+        // back to the lobby a couple of seconds after the final results are announced.
+        Bukkit.getScheduler().runTaskLater(ADHDPlugin.instance, Runnable {
+            if (status != TournamentStatus.CEREMONY) return@Runnable
+
+            for (uuid in participants) {
+                val player = Bukkit.getPlayer(uuid) ?: continue
+
+                TournamentManager.sendToLobby(player)
+            }
+
+            status = TournamentStatus.FINISH
+        }, CEREMONY_TO_LOBBY_DELAY_TICKS)
     }
 
     fun calculateWinners(): Set<UUID> {
