@@ -14,6 +14,7 @@ import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.Skull
 import org.bukkit.entity.Player
+import org.bukkit.inventory.ItemStack
 import ru.joutak.adhd.ADHDPlugin
 import ru.joutak.adhd.config.map.meta.concrete.GiftsMapMeta
 import ru.joutak.adhd.game.Game
@@ -23,18 +24,23 @@ import ru.joutak.adhd.game.mode.meta.concrete.GiftsModeMeta
 import ru.joutak.adhd.world.Arena
 import ru.joutak.adhd.world.SpawnPoint
 import java.util.UUID
-import kotlin.math.cos
+import java.util.logging.Level
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * 1v1 mode: gifts are scattered over the arena, the player who picks up more of them wins.
+ * 1v1 mode: gifts are scattered over the walkable floor of the arena map, the player who picks up
+ * more of them wins.
  *
- * A gift is a placed PLAYER_HEAD block standing on the arena floor. Pickup is resolved by the
- * mode listener when a participant clicks the block, so no entity, no metadata marker and no
- * item stack are required: players cannot break the block in adventure mode, and nothing can
- * leak after the round.
+ * A gift is a placed PLAYER_HEAD block standing on a real floor block (no runtime platform, no
+ * entity, no item stack): the mode listener resolves a click or a break attempt on that block into a
+ * point, the block itself is removed, so gifts cannot leak after the round.
+ *
+ * The playfield is derived from the arena spawns on every round. The map supplies only the placement
+ * rectangle as offsets from the spawn bounding box ([GiftsMapMeta]), because WorldManager shifts the
+ * spawns (and with them the whole arena copy) by 512 blocks per copy while map metas stay unshifted.
  */
 class GiftsGame : Game() {
 
@@ -42,15 +48,32 @@ class GiftsGame : Game() {
         var collected: Boolean = false
     }
 
+    /** A block placed by a participant during the round; removed again in [finish]. */
+    private data class PlacedBlock(val x: Int, val y: Int, val z: Int, val material: Material)
+
+    private data class Rect(val minX: Int, val maxX: Int, val minZ: Int, val maxZ: Int) {
+
+        fun contains(x: Int, z: Int): Boolean = x in minX..maxX && z in minZ..maxZ
+
+        fun expanded(by: Int): Rect = Rect(minX - by, maxX + by, minZ - by, maxZ + by)
+    }
+
     lateinit var worldName: String
     lateinit var arena: Arena
     lateinit var members: Set<UUID>
-    var meta: GiftsModeMeta = GiftsModeMeta(DEFAULT_COUNT, DEFAULT_FIELD_SIZE, "")
+    lateinit var meta: GiftsModeMeta
 
     var state = GameState.START
     val result = mutableMapOf<UUID, Double>()
     val scores = mutableMapOf<UUID, Int>()
     private var gifts = mutableListOf<Gift>()
+
+    /**
+     * Blocks the participants placed out of the temporary building stack, keyed by block position.
+     * [finish] deletes exactly these blocks, so the arena copy is left as it was before the round.
+     */
+    private val placedBlocks = LinkedHashMap<Long, PlacedBlock>()
+
     var ticks = 0
 
     private val ticketChunks = mutableSetOf<Pair<Int, Int>>()
@@ -59,30 +82,43 @@ class GiftsGame : Game() {
         this.worldName = worldName
         this.arena = arena
         this.members = members
-        (modeMeta as? GiftsModeMeta)?.let { meta = it }
+        meta = modeMeta as? GiftsModeMeta
+            ?: throw IllegalArgumentException("GiftsGame requires GiftsModeMeta.")
 
+        state = GameState.START
         result.clear()
         scores.clear()
         gifts = mutableListOf()
+        placedBlocks.clear()
+        ticketsReleased()
         ticks = 0
 
         val world = Bukkit.getWorld(worldName) ?: error("World $worldName not found")
 
-        val centerX = arena.spawnPoints.map { it.x }.average()
-        val centerZ = arena.spawnPoints.map { it.z }.average()
-        val groundY = arena.spawnPoints[0].y
-
-        val mapMeta = arena.metas["gifts"] as? GiftsMapMeta
-
-        if (mapMeta != null) {
-            buildPlatform(world, mapMeta, centerX, centerZ, groundY)
-        }
+        val mapMeta = arena.metas[MAP_META_KEY] as? GiftsMapMeta ?: GiftsMapMeta()
+        val rect = placementRect(mapMeta)
 
         for (spawn in arena.spawnPoints) {
             tickets(world, spawn)
         }
 
-        spawnGifts(world, centerX, centerZ, groundY, mapMeta)
+        tickets(world, rect.expanded(TICKET_MARGIN))
+
+        val placed = try {
+            scatterGifts(world, rect, mapMeta)
+        } catch (t: Throwable) {
+            ADHDPlugin.instance.logger.log(Level.SEVERE, "Gifts: scatter failed in $rect of $worldName", t)
+            finish()
+            return
+        }
+
+        if (placed == 0) {
+            ADHDPlugin.instance.logger.warning(
+                "Gifts: no gift could be placed in $rect of $worldName, aborting the round",
+            )
+            finish()
+            return
+        }
 
         members.forEachIndexed { index, uuid ->
             scores[uuid] = 0
@@ -91,8 +127,7 @@ class GiftsGame : Game() {
 
             teleportToSpawn(player, index)
             restoreStats(player)
-            player.inventory.clear()
-            player.sendActionBar(Component.empty())
+            giveBuildingBlocks(player)
         }
 
         state = GameState.RUN
@@ -105,7 +140,8 @@ class GiftsGame : Game() {
 
         ticks++
 
-        if (ticks % 20 == 0) {
+        // update() runs every 2 ticks, so % 10 keeps the score bar about a second behind.
+        if (ticks % 10 == 0) {
             sendActionBars()
         }
     }
@@ -118,6 +154,16 @@ class GiftsGame : Game() {
         val world = Bukkit.getWorld(worldName)
 
         if (world != null) {
+            for (placed in placedBlocks.values) {
+                val block = world.getBlockAt(placed.x, placed.y, placed.z)
+
+                // Only delete what a participant actually placed; a block that was replaced by
+                // something else in the meantime (or a gift head) stays untouched.
+                if (block.type == placed.material) {
+                    block.setType(Material.AIR, false)
+                }
+            }
+
             for (gift in gifts) {
                 if (gift.collected) continue
 
@@ -125,11 +171,10 @@ class GiftsGame : Game() {
             }
         }
 
-        for ((chunkX, chunkZ) in ticketChunks) {
-            world?.getChunkAt(chunkX, chunkZ)?.removePluginChunkTicket(ADHDPlugin.instance)
-        }
+        placedBlocks.clear()
 
-        ticketChunks.clear()
+        ticketsReleased()
+
         gifts.clear()
 
         val best = scores.values.maxOrNull() ?: 0
@@ -145,11 +190,8 @@ class GiftsGame : Game() {
             val player = Bukkit.getPlayer(uuid) ?: continue
 
             player.sendActionBar(Component.empty())
-            player.activePotionEffects.clear()
+            player.activePotionEffects.forEach { player.removePotionEffect(it.type) }
             player.inventory.clear()
-
-            val own = scores[uuid] ?: 0
-            val subtitle = Component.text("Вы: $own | Соперник: ${best}")
 
             when {
                 result.containsKey(uuid) -> player.showTitle(
@@ -159,12 +201,17 @@ class GiftsGame : Game() {
                     ),
                 )
 
-                leaders.isEmpty() -> player.showTitle(
-                    Title.title(
-                        Component.text("Ничья", NamedTextColor.YELLOW),
-                        subtitle.color(NamedTextColor.YELLOW),
-                    ),
-                )
+                leaders.isEmpty() -> {
+                    val own = scores[uuid] ?: 0
+                    val subtitle = Component.text("Вы: $own | соперник: $best")
+
+                    player.showTitle(
+                        Title.title(
+                            Component.text("Ничья", NamedTextColor.YELLOW),
+                            subtitle.color(NamedTextColor.YELLOW),
+                        ),
+                    )
+                }
 
                 else -> player.showTitle(
                     Title.title(
@@ -255,60 +302,248 @@ class GiftsGame : Game() {
     }
 
     private fun restoreStats(player: Player) {
-        player.gameMode = GameMode.ADVENTURE
+        // SURVIVAL, not ADVENTURE: the temporary building stack can only be used when block
+        // placement is allowed. Break/place events are filtered by the mode listener, so the arena
+        // itself stays intact and only the blocks tracked here are removed in finish().
+        player.gameMode = GameMode.SURVIVAL
         player.health = 20.0
         player.saturation = 20.0f
         player.foodLevel = 20
-        player.activePotionEffects.clear()
+        player.activePotionEffects.forEach { player.removePotionEffect(it.type) }
         player.inventory.clear()
     }
 
-    private fun buildPlatform(world: World, mapMeta: GiftsMapMeta, centerX: Double, centerZ: Double, groundY: Double) {
-        val y = mapMeta.y ?: (floor(groundY).toInt() - 1)
-        val half = mapMeta.size / 2
+    /** Hands every participant the temporary building stack described by [meta]. */
+    private fun giveBuildingBlocks(player: Player) {
+        val count = meta.blockCount.coerceIn(0, GiftsModeMeta.MAX_BLOCK_COUNT)
 
-        val minX = floor(centerX).toInt() - half
-        val minZ = floor(centerZ).toInt() - half
+        if (count <= 0) return
 
-        for (x in minX until minX + mapMeta.size) {
-            for (z in minZ until minZ + mapMeta.size) {
-                tickets(world, x, z)
+        player.inventory.addItem(ItemStack(meta.blockMaterial, count))
+    }
 
-                world.getBlockAt(x, y, z).setType(mapMeta.material, false)
+    /** True while a round is actually running and block events should be filtered. */
+    fun isRunning(): Boolean = state == GameState.RUN
+
+    fun isMember(uuid: UUID): Boolean = members.contains(uuid)
+
+    /**
+     * Records a block a participant placed during the round. [finish] removes exactly these blocks,
+     * so the arena copy is restored after the round.
+     */
+    fun trackPlaced(block: Block) {
+        if (state != GameState.RUN) return
+        if (block.world.name != worldName) return
+
+        placedBlocks[blockKey(block.x, block.y, block.z)] =
+            PlacedBlock(block.x, block.y, block.z, block.type)
+    }
+
+    /** True when [block] was placed by a participant during this round. */
+    fun isTracked(block: Block): Boolean = placedBlocks.containsKey(blockKey(block.x, block.y, block.z))
+
+    /** Forgets a tracked block (it was broken and refunded). */
+    fun untrack(block: Block) {
+        placedBlocks.remove(blockKey(block.x, block.y, block.z))
+    }
+
+    /** Gives a broken building block back, so a participant cannot run out while climbing. */
+    fun refundBlock(player: Player, material: Material) {
+        if (!isRunning() || !isMember(player.uniqueId)) return
+
+        player.inventory.addItem(ItemStack(material, 1))
+    }
+
+    /**
+     * Placement rectangle in world coordinates: the spawn bounding box shifted by the map offsets.
+     * Spawns are already displaced for the arena copy the round runs in, so the rectangle follows
+     * the copy without any knowledge of the 512-block offset math.
+     */
+    private fun placementRect(mapMeta: GiftsMapMeta): Rect {
+        val spawns = arena.spawnPoints
+
+        check(spawns.isNotEmpty()) { "Gifts arena in $worldName has no spawn points" }
+
+        return Rect(
+            minX = floor(spawns.minOf { it.x }).toInt() + mapMeta.minXOffset,
+            maxX = ceil(spawns.maxOf { it.x }).toInt() + mapMeta.maxXOffset,
+            minZ = floor(spawns.minOf { it.z }).toInt() + mapMeta.minZOffset,
+            maxZ = ceil(spawns.maxOf { it.z }).toInt() + mapMeta.maxZOffset,
+        )
+    }
+
+    /**
+     * Scatters [GiftsModeMeta.count] gifts over the reachable floor inside [rect].
+     *
+     * Columns of the rect (plus a margin, so the flood fill can leave and re-enter the rect) are
+     * resolved to a standing surface, flood filled from the spawns, filtered by distance to the
+     * spawns, then thinned by a random Chebyshev [GiftsMapMeta.spacing]. When the floor cannot hold
+     * the requested count at that spacing, the spacing is relaxed by one and the thinning retried,
+     * down to 1; a shortfall is logged with the achieved count and, past the top spots, the
+     * remaining reachable columns are tried as backfill so that a blocked column does not silently
+     * shrink the round.
+     *
+     * Returns the number of gifts actually placed.
+     */
+    private fun scatterGifts(world: World, rect: Rect, mapMeta: GiftsMapMeta): Int {
+        val referenceY = floor(arena.spawnPoints.maxOf { it.y }).toInt()
+        val surfaces = SurfaceCache(world, referenceY)
+        val reachable = reachableColumns(surfaces, rect.expanded(BFS_MARGIN))
+
+        val candidates = reachable.filter { (x, z) ->
+            rect.contains(x, z) && arena.spawnPoints.all { spawn ->
+                maxOf(abs(x + 0.5 - spawn.x), abs(z + 0.5 - spawn.z)) >= SPAWN_CLEARANCE
             }
         }
-    }
 
-    private fun spawnGifts(world: World, centerX: Double, centerZ: Double, groundY: Double, mapMeta: GiftsMapMeta?) {
-        val y = floor(groundY).toInt()
-
-        val fieldHalf = meta.fieldSize.coerceAtLeast(16) / 2.0
-        val platformHalf = if (mapMeta != null) mapMeta.size / 2.0 - 2.0 else fieldHalf
-        val maxRadius = minOf(fieldHalf, maxOf(platformHalf, MIN_RADIUS)).coerceAtLeast(MIN_RADIUS)
-
-        var attempts = 0
-
-        while (gifts.size < meta.count && attempts < meta.count * MAX_ATTEMPTS_PER_GIFT) {
-            attempts++
-
-            val angle = Random.nextDouble(0.0, Math.PI * 2)
-            val radius = MIN_RADIUS + Random.nextDouble(0.0, maxOf(maxRadius - MIN_RADIUS, 0.0))
-
-            val x = floor(centerX + cos(angle) * radius).toInt()
-            val z = floor(centerZ + sin(angle) * radius).toInt()
-
-            if (!insideArena(x, z)) continue
-            if (!insidePlatform(x, z, centerX, centerZ, mapMeta)) continue
-            if (gifts.any { it.x == x && it.z == z }) continue
-
-            placeGift(world, x, y, z)
+        if (candidates.isEmpty()) {
+            ADHDPlugin.instance.logger.warning(
+                "Gifts: no reachable floor for ${meta.count} gifts in $rect of $worldName",
+            )
+            return 0
         }
+
+        var spacing = mapMeta.spacing
+        var spots = pickSpots(candidates, spacing)
+
+        while (spots.size < meta.count && spacing > 1) {
+            spacing--
+            spots = pickSpots(candidates, spacing)
+        }
+
+        var placed = 0
+
+        for ((x, z) in spots) {
+            if (placed >= meta.count) break
+
+            val surfaceY = surfaces.surfaceAt(x, z) ?: continue
+
+            if (placeGift(world, x, surfaceY + 1, z)) placed++
+        }
+
+        if (placed < meta.count) {
+            for ((x, z) in candidates.shuffled(Random)) {
+                if (placed >= meta.count) break
+
+                val surfaceY = surfaces.surfaceAt(x, z) ?: continue
+
+                if (placeGift(world, x, surfaceY + 1, z)) placed++
+            }
+        }
+
+        if (placed < meta.count) {
+            ADHDPlugin.instance.logger.warning(
+                "Gifts: placed $placed of ${meta.count} gifts in $rect of $worldName " +
+                    "(spacing $spacing, ${candidates.size} reachable candidate columns)",
+            )
+        }
+
+        return placed
     }
 
-    private fun placeGift(world: World, x: Int, y: Int, z: Int) {
-        tickets(world, x, z)
+    /**
+     * Picks at most [GiftsModeMeta.count] candidate columns whose Chebyshev distance to every already
+     * picked column is at least [spacing]. Every relaxation pass reshuffles the candidates, so the
+     * result is random; the caller keeps the pass that fits the count.
+     */
+    private fun pickSpots(candidates: List<Pair<Int, Int>>, spacing: Int): List<Pair<Int, Int>> {
+        val picked = ArrayList<Pair<Int, Int>>(meta.count.coerceAtLeast(0))
 
+        for ((x, z) in candidates.shuffled(Random)) {
+            if (picked.size >= meta.count) break
+
+            if (picked.any { maxOf(abs(it.first - x), abs(it.second - z)) < spacing }) continue
+
+            picked.add(x to z)
+        }
+
+        return picked
+    }
+
+    /**
+     * Flood fill over the 8 horizontal neighbours of [area], seeded from the column nearest to every
+     * spawn. A step is allowed only when the standing surface of the two columns differs by at most
+     * [MAX_STEP] blocks, which keeps gifts on the floor the players can actually walk to.
+     */
+    private fun reachableColumns(surfaces: SurfaceCache, area: Rect): List<Pair<Int, Int>> {
+        val visited = HashSet<Long>()
+        val queue = ArrayDeque<Pair<Int, Int>>()
+
+        for (spawn in arena.spawnPoints) {
+            val seed = findSeed(surfaces, spawn) ?: continue
+
+            if (!visited.add(columnKey(seed.first, seed.second))) continue
+
+            queue.addLast(seed)
+        }
+
+        val reachable = ArrayList<Pair<Int, Int>>()
+
+        while (queue.isNotEmpty()) {
+            val (x, z) = queue.removeFirst()
+            val surfaceY = surfaces.surfaceAt(x, z) ?: continue
+
+            reachable.add(x to z)
+
+            for (dx in -1..1) {
+                for (dz in -1..1) {
+                    if (dx == 0 && dz == 0) continue
+
+                    val nx = x + dx
+                    val nz = z + dz
+
+                    if (!area.contains(nx, nz)) continue
+                    if (visited.contains(columnKey(nx, nz))) continue
+
+                    val neighbourY = surfaces.surfaceAt(nx, nz) ?: continue
+
+                    if (abs(neighbourY - surfaceY) > MAX_STEP) continue
+
+                    visited.add(columnKey(nx, nz))
+
+                    queue.addLast(nx to nz)
+                }
+            }
+        }
+
+        return reachable
+    }
+
+    /**
+     * The column nearest to [spawn] whose standing surface is within [MAX_SEED_DROP] blocks of the
+     * spawn feet level. [SEED_RADIUS] is kept small on purpose: the seed must be the spawn cell, a
+     * wider search could start the flood fill on a neighbouring tier.
+     */
+    private fun findSeed(surfaces: SurfaceCache, spawn: SpawnPoint): Pair<Int, Int>? {
+        val spawnX = floor(spawn.x).toInt()
+        val spawnZ = floor(spawn.z).toInt()
+        val feetY = floor(spawn.y).toInt() - 1
+
+        var best: Pair<Int, Int>? = null
+        var bestDistance = Int.MAX_VALUE
+
+        for (dx in -SEED_RADIUS..SEED_RADIUS) {
+            for (dz in -SEED_RADIUS..SEED_RADIUS) {
+                val surfaceY = surfaces.surfaceAt(spawnX + dx, spawnZ + dz) ?: continue
+
+                if (abs(surfaceY - feetY) > MAX_SEED_DROP) continue
+
+                val distance = dx * dx + dz * dz
+
+                if (distance >= bestDistance) continue
+
+                bestDistance = distance
+                best = (spawnX + dx) to (spawnZ + dz)
+            }
+        }
+
+        return best
+    }
+
+    private fun placeGift(world: World, x: Int, y: Int, z: Int): Boolean {
         val block = world.getBlockAt(x, y, z)
+
+        if (!block.type.isAir) return false
 
         block.setType(Material.PLAYER_HEAD, false)
 
@@ -326,30 +561,20 @@ class GiftsGame : Game() {
         }
 
         gifts.add(Gift(x, y, z))
-    }
 
-    private fun insideArena(x: Int, z: Int): Boolean {
-        val xLimit = floor(arena.spawnPoints[0].x / 512) * 512
-        val zLimit = floor(arena.spawnPoints[0].z / 512) * 512
-
-        return x >= xLimit + ARENA_MARGIN && x <= xLimit + 512 - ARENA_MARGIN &&
-            z >= zLimit + ARENA_MARGIN && z <= zLimit + 512 - ARENA_MARGIN
-    }
-
-    private fun insidePlatform(x: Int, z: Int, centerX: Double, centerZ: Double, mapMeta: GiftsMapMeta?): Boolean {
-        if (mapMeta == null) return true
-
-        val half = mapMeta.size / 2.0 - 1.0
-
-        return kotlin.math.abs(x + 0.5 - centerX) <= half && kotlin.math.abs(z + 0.5 - centerZ) <= half
-    }
-
-    private fun tickets(world: World, x: Int, z: Int) {
-        ticket(world, x shr 4, z shr 4)
+        return true
     }
 
     private fun tickets(world: World, spawn: SpawnPoint) {
         ticket(world, floor(spawn.x).toInt() shr 4, floor(spawn.z).toInt() shr 4)
+    }
+
+    private fun tickets(world: World, rect: Rect) {
+        for (chunkX in (rect.minX shr 4)..(rect.maxX shr 4)) {
+            for (chunkZ in (rect.minZ shr 4)..(rect.maxZ shr 4)) {
+                ticket(world, chunkX, chunkZ)
+            }
+        }
     }
 
     private fun ticket(world: World, chunkX: Int, chunkZ: Int) {
@@ -359,12 +584,92 @@ class GiftsGame : Game() {
         world.getChunkAt(chunkX, chunkZ).load()
     }
 
+    private fun ticketsReleased() {
+        if (ticketChunks.isEmpty()) return
+
+        val world = Bukkit.getWorld(worldName)
+
+        for ((chunkX, chunkZ) in ticketChunks) {
+            world?.getChunkAt(chunkX, chunkZ)?.removePluginChunkTicket(ADHDPlugin.instance)
+        }
+
+        ticketChunks.clear()
+    }
+
+    /**
+     * Cached standing-surface lookup of one arena copy.
+     *
+     * The world is multi-storey (upper tiers and roofs above the plate), so the world height is
+     * useless as a floor hint: the scan starts at [referenceY] plus [SCAN_ABOVE] and walks
+     * [SCAN_DEPTH] blocks down, taking the topmost colliding block whose two blocks above are
+     * passable. Columns without such a block (holes, walls, the void next to the plate) return null.
+     */
+    private class SurfaceCache(private val world: World, private val referenceY: Int) {
+
+        private val cache = HashMap<Long, Int>()
+
+        fun surfaceAt(x: Int, z: Int): Int? {
+            val key = columnKey(x, z)
+
+            cache[key]?.let { return if (it == NO_SURFACE) null else it }
+
+            val surface = findStandingSurface(x, z)
+
+            cache[key] = surface ?: NO_SURFACE
+
+            return surface
+        }
+
+        private fun findStandingSurface(x: Int, z: Int): Int? {
+            val startY = minOf(referenceY + SCAN_ABOVE, world.getHighestBlockYAt(x, z))
+
+            for (y in startY downTo startY - SCAN_DEPTH) {
+                if (world.getBlockAt(x, y, z).isPassable) continue
+                if (!world.getBlockAt(x, y + 1, z).isPassable) continue
+                if (!world.getBlockAt(x, y + 2, z).isPassable) continue
+
+                return y
+            }
+
+            return null
+        }
+
+        private companion object {
+            private const val NO_SURFACE = Int.MIN_VALUE
+            private const val SCAN_ABOVE = 3
+            private const val SCAN_DEPTH = 4
+        }
+    }
+
     companion object {
-        private const val DEFAULT_COUNT = 21
-        private const val DEFAULT_FIELD_SIZE = 64
-        private const val MIN_RADIUS = 6.0
-        private const val ARENA_MARGIN = 10
-        private const val MAX_ATTEMPTS_PER_GIFT = 60
+        private const val MAP_META_KEY = "gifts"
+
+        /** Minimum Chebyshev distance between gift columns and both spawns. */
+        private const val SPAWN_CLEARANCE = 8
+
+        /** Maximum standing-surface height difference a flood-fill step may cross. */
+        private const val MAX_STEP = 1
+
+        /** Search radius (Chebyshev) around a spawn point for the flood-fill seed column. */
+        private const val SEED_RADIUS = 6
+
+        /** How far the seed surface may sit below the spawn feet level. */
+        private const val MAX_SEED_DROP = 2
+
+        /** Flood fill is allowed this many blocks outside the placement rectangle. */
+        private const val BFS_MARGIN = 8
+
+        /** Chunk tickets cover the rectangle plus this many blocks. */
+        private const val TICKET_MARGIN = 8
+
         private const val TEXTURE_PROPERTY = "textures"
     }
 }
+
+private fun columnKey(x: Int, z: Int): Long = (x.toLong() shl 32) xor (z.toLong() and 0xFFFF_FFFFL)
+
+/** Packs a block position into one key (26 bits per horizontal axis, 12 bits for the height). */
+private fun blockKey(x: Int, y: Int, z: Int): Long =
+    ((x.toLong() and 0x3FF_FFFFL) shl 38) or
+        ((z.toLong() and 0x3FF_FFFFL) shl 12) or
+        (y.toLong() and 0xFFFL)

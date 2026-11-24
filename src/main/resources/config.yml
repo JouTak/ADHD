@@ -68,6 +68,13 @@ maps:
           y: 65
           z: 735
           radius: 7
+      gifts:
+        area:
+          min-x: -19
+          max-x: 19
+          min-z: -9
+          max-z: 9
+        spacing: 3
     spawns:
       0:
         x: 256
@@ -190,24 +197,4 @@ maps:
         y: 77
         z: 3342
         yaw: -90
-        pitch: 0
-
-  7:
-    meta:
-      gifts:
-        material: QUARTZ_BLOCK
-        size: 96
-        y: 63
-    spawns:
-      0:
-        x: 256
-        y: 64
-        z: 254
-        yaw: 0
-        pitch: 0
-      1:
-        x: 256
-        y: 64
-        z: 258
-        yaw: 180
         pitch: 0

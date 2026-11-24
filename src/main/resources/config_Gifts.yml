@@ -4,10 +4,12 @@ default:
   displayName: Подарки
   description: Соберите больше подарков, чем соперник!
   maps:
-    - 7
+    - 1
 
 meta:
   gifts:
-    count: 21
-    field_size: 64
+    count: 45
     texture: "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvNmY1YzQzMzkwODczMmI1MTJmNjg0NjFjMTRlZjAyMGJiMmY1NWQ5NmE2MWNkMWQ0NWVhMWU3ZWE4OTlmMWE2YiJ9fX0="
+    blocks:
+      material: SCAFFOLDING
+      count: 64
