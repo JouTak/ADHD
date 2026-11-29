@@ -17,6 +17,7 @@ import ru.joutak.adhd.game.concrete.RGLightGame
 import ru.joutak.adhd.game.mode.Mode
 import ru.joutak.adhd.game.mode.loader.concrete.CasinoModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.KnightsModeMetaLoader
+import ru.joutak.adhd.game.mode.loader.concrete.MathModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.OvertakeModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.PVPModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.PillarsModeMetaLoader
@@ -44,7 +45,8 @@ object ADHDConfig {
         Pair("Overtake", OvertakeModeMetaLoader()),
         Pair("TntBows", TntBowsModeMetaLoader()),
         Pair("RGLight", null),
-        Pair("Parkour", null)
+        Pair("Parkour", null),
+        Pair("Math", MathModeMetaLoader())
     )
 
     var maxPlayers = 4
