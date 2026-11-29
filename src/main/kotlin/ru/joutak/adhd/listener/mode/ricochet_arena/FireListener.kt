@@ -69,6 +69,7 @@ class FireListener : Listener {
             }
         }.runTaskLater(ru.joutak.adhd.ADHDPlugin.instance, lifetimeTicks)
     }
+    
     @EventHandler
     fun onProjectileHit(event: ProjectileHitEvent) {
         val snowball = event.entity as? Snowball ?: return
