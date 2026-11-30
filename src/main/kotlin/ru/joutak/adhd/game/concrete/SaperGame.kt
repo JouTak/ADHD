@@ -7,10 +7,12 @@ import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.entity.Player
+import ru.joutak.adhd.ADHDPlugin
 import ru.joutak.adhd.game.Game
 import ru.joutak.adhd.game.GameState
 import ru.joutak.adhd.game.mode.meta.ModeMeta
 import ru.joutak.adhd.game.mode.meta.concrete.SaperModeMeta
+import ru.joutak.adhd.listener.FreezeListener
 import ru.joutak.adhd.world.Arena
 import java.util.*
 
@@ -62,6 +64,8 @@ class SaperGame : Game() {
         origin.y = arena.spawnPoints[0].y
         origin.z = arena.spawnPoints[0].z
 
+        normalize()
+
         for(UUID in members){
             player = Bukkit.getPlayer(UUID)!!
             player.inventory.clear()
@@ -70,6 +74,11 @@ class SaperGame : Game() {
             player.saturation = 20.0f
             player.foodLevel = 20
         }
+        player.teleport(Location(world, origin.x + fieldWidth / 2, origin.y + 2, origin.z + fieldHeight / 2))
+        FreezeListener.freeze[player.uniqueId] = true
+
+        Bukkit.getScheduler().runTaskLater(ADHDPlugin.instance, Runnable { FreezeListener.freeze[player.uniqueId] = false }, 20L)
+
         state = GameState.RUN
     }
 
@@ -83,6 +92,10 @@ class SaperGame : Game() {
 
     override fun summarize(): Map<UUID, Double> {
         return result
+    }
+
+    fun getNumberByCoordinates(loc: Location): Int {
+
     }
 
     override fun update() {
