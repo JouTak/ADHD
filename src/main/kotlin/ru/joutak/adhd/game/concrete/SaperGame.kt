@@ -1,12 +1,16 @@
 package ru.joutak.adhd.game.concrete
 
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.TextColor
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.block.Block
+import org.bukkit.entity.Display
 import org.bukkit.entity.Player
+import org.bukkit.entity.TextDisplay
 import ru.joutak.adhd.ADHDPlugin
 import ru.joutak.adhd.game.Game
 import ru.joutak.adhd.game.GameState
@@ -14,6 +18,7 @@ import ru.joutak.adhd.game.mode.meta.ModeMeta
 import ru.joutak.adhd.game.mode.meta.concrete.SaperModeMeta
 import ru.joutak.adhd.listener.FreezeListener
 import ru.joutak.adhd.world.Arena
+import java.awt.Color
 import java.util.*
 
 class SaperGame : Game() {
@@ -38,11 +43,15 @@ class SaperGame : Game() {
     private val origin: Location = Location(null, 0.0, 0.0, 0.0)
     private val field: MutableList<MutableList<Int>> = mutableListOf()
     private val flags: MutableList<Int> = mutableListOf()
+    private val flagsDisplays: MutableMap<Int, TextDisplay> = mutableMapOf()
+    private val digitsDisplays: MutableList<TextDisplay> = mutableListOf()
     private val closed: MutableSet<Int> = mutableSetOf()
     private val positionsForGenerator: MutableSet<Int> = mutablseSetOf()
     private val blocks: MutableList<Block> = mutableListOf()
     private var started: Boolean = false
     lateinit var player: Player
+    private var flagsCount: Int = 0
+    private var correctCount: Int = 0
 
     override fun start(worldName: String, arena: Arena, members: Set<UUID>, modeMeta: ModeMeta?) {
         this.arena = arena
@@ -58,7 +67,9 @@ class SaperGame : Game() {
         freeMaterial = meta.freeMaterial
         digitMaterial = meta.digitMaterial
         mineMaterial = meta.mineMaterial
-
+        for (color in meta.color){
+            colors.add(color)
+        }
         origin.world = world
         origin.x = arena.spawnPoints[0].x
         origin.y = arena.spawnPoints[0].y
@@ -88,6 +99,14 @@ class SaperGame : Game() {
 
     override fun finish() {
         state = GameState.FINISH
+        for (disp in digitsDisplays){
+            disp.remove()
+        }
+        digitsDisplays.clear()
+        for (disp in flagsDisplays.values){
+            disp.remove()
+        }
+        flagsDisplays.clear()
     }
 
     override fun summarize(): Map<UUID, Double> {
@@ -95,7 +114,10 @@ class SaperGame : Game() {
     }
 
     fun getNumberByCoordinates(loc: Location): Int {
-
+        if (loc.y != origin.y) return -1
+        val x = loc.x - origin.x
+        val z = loc.z - origin.z
+        return if(-1 < x && x < fieldWidth && -1 < z && z < fieldHeight) (x + z * fieldWidth).toInt() else -1
     }
 
     override fun update() {
@@ -103,7 +125,7 @@ class SaperGame : Game() {
     }
 
     fun open(number: Int){
-        if (!closed.contains(number)) return
+        if (number == -1 || !closed.contains(number) || flags.contains(number)) return
         closed.remove(number)
         if(!started){
             started = true;
@@ -124,6 +146,11 @@ class SaperGame : Game() {
             }
             else -> {
                 blocks[number].type = Material.valueOf(digitMaterial)
+                val disp: TextDisplay = world.spawn(blocks[number].location, TextDisplay::class.java)
+                disp.location.y += 0.6
+                disp.text(Component.text(field[number / fieldWidth][number % fieldWidth].toString()).color(TextColor.fromHexString(colors[field[number / fieldWidth][number % fieldWidth] - 1])))
+                disp.billboard = Display.Billboard.HORIZONTAL
+                digitsDisplays.add(disp)
             }
         }
     }
@@ -140,7 +167,26 @@ class SaperGame : Game() {
     }
 
     fun flag(number: Int){
-
+        if (!closed.contains(number)) return
+        if (!flags.contains(number)){
+            if (flagsCount == mines) return
+            flagsCount++
+            if (field[number / fieldWidth][number % fieldWidth] == -1) correctCount++
+            val disp: TextDisplay = world.spawn(blocks[number].location, TextDisplay::class.java)
+            disp.location.y += 1
+            disp.text(Component.text("🚩"))
+            disp.billboard = Display.Billboard.CENTER
+            flagsDisplays.put(number, disp)
+            flags.add(number)
+            if (correctCount == mines) finish()
+        }
+        else{
+            flags.remove(number)
+            flagsCount--
+            if (field[number / fieldWidth][number % fieldWidth] == -1) correctCount--
+            flagsDisplays[number]!!.remove()
+            flagsDisplays.remove(number)
+        }
     }
 
     fun generator(){
