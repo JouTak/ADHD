@@ -18,7 +18,6 @@ import ru.joutak.adhd.game.mode.meta.ModeMeta
 import ru.joutak.adhd.game.mode.meta.concrete.SaperModeMeta
 import ru.joutak.adhd.listener.FreezeListener
 import ru.joutak.adhd.world.Arena
-import java.awt.Color
 import java.util.*
 
 class SaperGame : Game() {
@@ -88,6 +87,27 @@ class SaperGame : Game() {
         player.teleport(Location(world, origin.x + fieldWidth / 2, origin.y + 2, origin.z + fieldHeight / 2))
         FreezeListener.freeze[player.uniqueId] = true
 
+        for(x: Int in origin.x.toInt() until origin.x.toInt()+fieldWidth) {
+            for (z: Int in origin.z.toInt() until origin.z.toInt() + fieldHeight) {
+                val block: Block = Location(world, x.toDouble(), origin.y, z.toDouble()).block
+                block.type = Material.valueOf(closedMaterial)
+                blocks.add(block)
+            }
+        }
+
+        for(x: Int in origin.x.toInt() until origin.x.toInt()+fieldWidth){
+            for(y: Int in origin.y.toInt()..origin.y.toInt()+1){
+                Location(world, x.toDouble(), y.toDouble(), origin.z - 1).block.type = Material.BARRIER
+                Location(world, x.toDouble(), y.toDouble(), origin.z + fieldHeight).block.type = Material.BARRIER
+            }
+        }
+
+        for(z: Int in origin.z.toInt()..origin.z.toInt()+fieldHeight){
+            for(y: Int in origin.y.toInt()..origin.y.toInt()+1){
+                Location(world, origin.x - 1, y.toDouble(), z.toDouble()).block.type = Material.BARRIER
+                Location(world, origin.x + fieldWidth, y.toDouble(), z.toDouble()).block.type = Material.BARRIER
+            }
+        }
         Bukkit.getScheduler().runTaskLater(ADHDPlugin.instance, Runnable { FreezeListener.freeze[player.uniqueId] = false }, 20L)
 
         state = GameState.RUN
@@ -178,7 +198,10 @@ class SaperGame : Game() {
             disp.billboard = Display.Billboard.CENTER
             flagsDisplays.put(number, disp)
             flags.add(number)
-            if (correctCount == mines) finish()
+            if (correctCount == mines) {
+                result[player.uniqueId] = 1.0
+                finish()
+            }
         }
         else{
             flags.remove(number)
