@@ -15,9 +15,9 @@ materials:
   digit: "SPAWNER"
   mine: "DYNAMITE"
 colors:
-  1: ""
-  2: ""
-  3: ""
+  1: "#EEEEEE"
+  2: "#FFAAAA"
+  3: "#FF9900"
   4: ""
   5: ""
   6: ""

@@ -28,7 +28,7 @@ class SaperGame : Game() {
 
     var state = GameState.START
 
-    private val result: Map<UUID, Double> = mutableMapOf()
+    var result = mutableMapOf<UUID, Double>()
 
     private var fieldWidth: Int = 0
     private var fieldHeight: Int = 0
@@ -45,7 +45,7 @@ class SaperGame : Game() {
     private val flagsDisplays: MutableMap<Int, TextDisplay> = mutableMapOf()
     private val digitsDisplays: MutableList<TextDisplay> = mutableListOf()
     private val closed: MutableSet<Int> = mutableSetOf()
-    private val positionsForGenerator: MutableSet<Int> = mutablseSetOf()
+    private val positionsForGenerator: MutableSet<Int> = mutableSetOf()
     private val blocks: MutableList<Block> = mutableListOf()
     private var started: Boolean = false
     lateinit var player: Player
