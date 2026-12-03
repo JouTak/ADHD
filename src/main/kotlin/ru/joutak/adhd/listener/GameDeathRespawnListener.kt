@@ -8,6 +8,7 @@ import org.bukkit.event.Listener
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerRespawnEvent
 import ru.joutak.adhd.game.GameState
+import ru.joutak.adhd.game.concrete.JumpRopeGame
 import ru.joutak.adhd.game.concrete.KnightsGame
 import ru.joutak.adhd.game.concrete.PVPGame
 import ru.joutak.adhd.game.concrete.ParkourGame
@@ -85,6 +86,10 @@ class GameDeathRespawnListener : Listener {
 
             is ParkourGame -> {
                 respawns[event.player.uniqueId] = game.spawns[event.player.uniqueId]?.get(game.spawns[event.player.uniqueId]?.lastIndex ?: 0)
+            }
+
+            is JumpRopeGame -> {
+                respawns[event.player.uniqueId] = getDefaultSpawn(event.player)
             }
 
             else -> respawns[event.player.uniqueId] = getDefaultSpawn(event.player)

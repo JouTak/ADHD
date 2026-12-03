@@ -12,6 +12,7 @@ import ru.joutak.adhd.listener.GameDeathRespawnListener
 import ru.joutak.adhd.listener.KeepInventoryListener
 import ru.joutak.adhd.listener.PlayerSessionListener
 import ru.joutak.adhd.listener.SpectatorListener
+import ru.joutak.adhd.listener.TestJumpListener
 import ru.joutak.adhd.tournament.TournamentManager
 import ru.joutak.minigames.MiniGamesCore
 import ru.joutak.minigames.managers.MatchmakingManager
@@ -38,6 +39,7 @@ class ADHDPlugin : JavaPlugin() {
         Bukkit.getPluginManager().registerEvents(KeepInventoryListener(), instance)
         Bukkit.getPluginManager().registerEvents(SpectatorListener(), instance)
         Bukkit.getPluginManager().registerEvents(GameDeathRespawnListener(), instance)
+        Bukkit.getPluginManager().registerEvents(TestJumpListener(), instance)
 
         Bukkit.getPluginManager().registerEvents(ru.joutak.adhd.listener.mode.snipers.FireListener(), instance)
         Bukkit.getPluginManager().registerEvents(ru.joutak.adhd.listener.mode.knights.FireListener(), instance)

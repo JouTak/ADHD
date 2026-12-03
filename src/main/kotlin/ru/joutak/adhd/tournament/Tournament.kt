@@ -13,6 +13,7 @@ import ru.joutak.adhd.config.ADHDConfig
 import ru.joutak.adhd.game.Game
 import ru.joutak.adhd.game.GameInfo
 import ru.joutak.adhd.game.GameState
+import ru.joutak.adhd.game.concrete.JumpRopeGame
 import ru.joutak.adhd.game.concrete.casino.CasinoGame
 import ru.joutak.adhd.game.concrete.KnightsGame
 import ru.joutak.adhd.game.concrete.MemoryGame
@@ -277,9 +278,10 @@ class Tournament(
                 val arena = singleArenas[name]!!.random()
 
                 val sGame = when (name) {
-                    "RPS" -> RPSGame()
-                    "Casino" -> CasinoGame()
-                    "Memory" -> MemoryGame()
+                    //"RPS" -> RPSGame()
+                    //"Casino" -> CasinoGame()
+                    //"Memory" -> MemoryGame()
+                    "JumpRope" -> JumpRopeGame()
                     else -> error("No such single mode...")
                 }
 
