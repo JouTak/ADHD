@@ -8,5 +8,8 @@ default:
     - 1
 
 meta:
-  jump_rope_speed: 1.5
-  spawn_interval: 5
+  jump_rope_speed: 12
+  spawn_interval: 1
+  length: 16.0
+  thickness: 0.1
+  damage: 4

@@ -1,33 +1,19 @@
 package ru.joutak.adhd.game.concrete
 
-import net.minecraft.world.entity.Relative.direction
 import net.minecraft.world.phys.Vec3
-import org.bukkit.Bukkit
-import org.bukkit.GameMode
-import org.bukkit.GameRules
-import org.bukkit.Location
-import org.bukkit.Material
-import org.bukkit.NamespacedKey
+import org.bukkit.*
 import org.bukkit.entity.BlockDisplay
 import org.bukkit.entity.Entity
-import org.bukkit.entity.EntityType
 import org.bukkit.entity.Player
-import org.bukkit.event.EventHandler
-import org.bukkit.event.Listener
-import org.bukkit.event.player.PlayerInteractEvent
-import org.bukkit.event.player.PlayerRespawnEvent
-import org.bukkit.persistence.PersistentDataType
-import org.bukkit.scheduler.BukkitRunnable
+import org.bukkit.util.BoundingBox
 import org.bukkit.util.Transformation
 import org.joml.AxisAngle4f
 import org.joml.Vector3f
-import ru.joutak.adhd.ADHDPlugin
 import ru.joutak.adhd.config.map.meta.concrete.JumpRopeMapMeta
 import ru.joutak.adhd.game.Game
 import ru.joutak.adhd.game.GameState
 import ru.joutak.adhd.game.mode.meta.ModeMeta
 import ru.joutak.adhd.game.mode.meta.concrete.JumpRopeModeMeta
-import ru.joutak.adhd.game.mode.meta.concrete.TntBowsModeMeta
 import ru.joutak.adhd.world.Arena
 import ru.joutak.adhd.world.SpawnPoint
 import java.util.*
@@ -83,6 +69,40 @@ class JumpRopeGame : Game() {
         }
     }
 
+    fun checkTouch(playerBox: BoundingBox, ropeBox: BoundingBox) : Boolean {
+        return playerBox.overlaps(ropeBox)
+    }
+
+    fun buildRopeBoundingBox(startPos: Location, endPos: Location): BoundingBox {
+        val jumpRopeLength = gameMeta?.length?.toFloat() ?: 16.0f
+        val jumpRopeThickness = gameMeta?.thickness?.toFloat() ?: 0.1f
+        val ropeBox = BoundingBox()
+        val dirRope = Vec3(endPos.x - startPos.x, endPos.y - startPos.y, endPos.z - startPos.z).normalize()
+
+
+        // слишком сложно:
+        if (dirRope.x != 0.0){
+            ropeBox.resize(
+                startPos.x + ( (-dirRope.x) * jumpRopeThickness/2 ),
+                startPos.y - jumpRopeThickness/2,
+                startPos.z - jumpRopeLength/2,
+                endPos.x + ( (dirRope.x) * jumpRopeThickness/2 ),
+                endPos.y + jumpRopeThickness/2,
+                endPos.z + jumpRopeLength/2
+            )
+        }else{
+            ropeBox.resize(
+                startPos.x - jumpRopeLength/2,
+                startPos.y - jumpRopeThickness/2,
+                startPos.z + ( (-dirRope.z) * jumpRopeThickness/2 ),
+                endPos.x + jumpRopeLength/2,
+                endPos.y + jumpRopeThickness/2,
+                endPos.z + ( (dirRope.z) * jumpRopeThickness/2 )
+            )
+        }
+        return ropeBox
+    }
+
     fun moveJumpRope(jumpRope: Entity) {
         val jumpRopeSpeed = gameMeta?.jumpRopeSpeed?: 0.0
         val speedPerUpdate = jumpRopeSpeed / 10.0
@@ -108,45 +128,62 @@ class JumpRopeGame : Game() {
         }
         val dir = Vec3(jumpRopeEndX - curX, jumpRopeEndY - curY, jumpRopeEndZ - curZ).normalize()
 
-        val nextPos = Vec3( // если скакалка слишком быстрая, то может быстро пролететь и все скипнуть
+        val nextPos = Vec3(
             curX + dir.x*speedPerUpdate,
             curY + dir.y*speedPerUpdate,
             curZ + dir.z*speedPerUpdate)
         val nextLoc = Location(jumpRope.world, nextPos.x, nextPos.y, nextPos.z, jumpRope.yaw, 0f)
         jumpRope.teleport(nextLoc)
+
+        for (uuid in members) {
+            val player = Bukkit.getPlayer(uuid) ?: continue
+            val lastLoc = Location(
+                Bukkit.getWorld(worldName),
+                curX,
+                curY,
+                curZ
+            )
+            val tf = checkTouch(player.boundingBox, buildRopeBoundingBox(
+                lastLoc,
+                nextLoc
+            ))
+            if (tf){
+                val damage = gameMeta?.damage ?: 3.0
+                player.damage(damage)
+            }
+        }
     }
 
     fun spawnJumpRope(startPos: SpawnPoint, endPos: SpawnPoint){
+        val jumpRopeLength = gameMeta?.length?.toFloat() ?: 16.0f
+        val jumpRopeThickness = gameMeta?.thickness?.toFloat() ?: 0.1f
         val world = Bukkit.getWorld(worldName)!!
         val firstSpawn = arena.spawnPoints.firstOrNull() ?: return
         val offsetX = floor(firstSpawn.x / 512) * 512
         val offsetZ = floor(firstSpawn.z / 512) * 512
         val spawnLocation = Location(world, startPos.x+offsetX, startPos.y, startPos.z+offsetZ, startPos.yaw, 0f)
-        val length = 16f
-        val thickness = 0.1f
         val jumpRopeDirection = Vec3(endPos.x-startPos.x, endPos.y-startPos.y, endPos.z-startPos.z).normalize()
+
         // если и то и то равно != 0, то return
         val scale = Vector3f(0.0f,0.0f,0.0f)
         val translation = Vector3f(0.0f,0.0f,0.0f)
-        val startPosCoords = """
-            start coords: ${startPos.x} ${startPos.y} ${startPos.z}
-            end coords: ${endPos.x} ${endPos.y} ${endPos.z}
-        """.trimMargin()
+
+        // слишком сложно:
         if (jumpRopeDirection.x == 0.0){
-            scale.x = length
-            scale.y = thickness
-            scale.z = thickness
-            translation.x = -length/2
-            translation.y = -thickness/2
-            translation.z = -thickness/2
+            scale.x = jumpRopeLength
+            scale.y = jumpRopeThickness
+            scale.z = jumpRopeThickness
+            translation.x = -jumpRopeLength/2
+            translation.y = -jumpRopeThickness/2
+            translation.z = -jumpRopeThickness/2
         }
         else{
-            scale.x = thickness
-            scale.y = thickness
-            scale.z = length
-            translation.x = -thickness/2
-            translation.y = -thickness/2
-            translation.z = -length/2
+            scale.x = jumpRopeThickness
+            scale.y = jumpRopeThickness
+            scale.z = jumpRopeLength
+            translation.x = -jumpRopeThickness/2f
+            translation.y = -jumpRopeThickness/2
+            translation.z = -jumpRopeLength/2
         }
 
         val display = world.spawn(spawnLocation, BlockDisplay::class.java) { entity ->
@@ -213,6 +250,7 @@ class JumpRopeGame : Game() {
                 moveJumpRope(display)
             }
         }
+        activeEntity.removeAll { !it.isValid }
     }
 
     override fun getGameState(): GameState {
