@@ -14,6 +14,6 @@ class JumpRopeModeMetaLoader : ModeMetaLoader {
         val thickness = (section.get("thickness") as Number?)?.toDouble()
         val damage = (section.get("damage") as Number?)?.toDouble()
 
-        return JumpRopeModeMeta(jumpRopeSpeed, jumpRopeMaxSpeed, spawnInterval, length, thickness, damage);
+        return JumpRopeModeMeta(jumpRopeSpeed, jumpRopeMaxSpeed, spawnInterval, length, thickness, damage)
     }
 }
