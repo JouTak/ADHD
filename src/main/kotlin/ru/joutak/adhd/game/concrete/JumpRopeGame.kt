@@ -21,6 +21,11 @@ import kotlin.math.floor
 
 class JumpRopeGame : Game() {
 
+    private companion object {
+        const val UPDATES_PER_SECOND = 10L
+        const val GAME_DURATION = 30.0 // значение надо брать из конфига
+    }
+
     lateinit var worldName: String
     lateinit var arena: Arena
     lateinit var members: Set<UUID>
@@ -30,13 +35,16 @@ class JumpRopeGame : Game() {
 
     var gameMeta: JumpRopeModeMeta? = null
 
+    var jumpRopeMapMeta: JumpRopeMapMeta? = null
+
     var activeEntity = mutableListOf<Entity>()
 
     var pendingRemoval = mutableListOf<Entity>()
 
-    var jumpRopeMapMeta: JumpRopeMapMeta? = null
+    private var elapsedUpdatesCounter = 0L // счетчик времени раунда
+    private val speedJumpRopes = mutableMapOf<UUID, Double>() // скорости существующих скакалок в мире
 
-    var timeCounter = 1L
+    var spawnTimeCounter = 1L
 
     override fun start(
         worldName: String,
@@ -46,14 +54,18 @@ class JumpRopeGame : Game() {
     ) {
         this.worldName = worldName
         this.arena = arena
-        this.members = members
-        gameMeta = modeMeta as? JumpRopeModeMeta?: return
+        this.members= members
+
+        gameMeta = modeMeta as? JumpRopeModeMeta
         jumpRopeMapMeta = arena.metas["jump_rope"] as? JumpRopeMapMeta
 
-        activeEntity.clear()
-        pendingRemoval.clear()
+        clearRopes()
 
+        spawnTimeCounter = 1L
+        elapsedUpdatesCounter = 0L
+        lSpawn = null
         val world = Bukkit.getWorld(worldName)!!
+
         world.setGameRule(GameRules.IMMEDIATE_RESPAWN, true)
         for (uuid in members) {
             val player = Bukkit.getPlayer(uuid) ?: continue
@@ -92,9 +104,17 @@ class JumpRopeGame : Game() {
         return BoundingBox.of(startPos, endPos).expand(expandX, expandY, expandZ)
     }
 
+    fun currentJumpRopeSpeed() : Double{
+        val startSpeed = gameMeta?.jumpRopeSpeed ?: 2.0
+        val maximumSpeed = gameMeta?.jumpRopeMaxSpeed ?: startSpeed
+        val curSeconds = elapsedUpdatesCounter.toDouble() / UPDATES_PER_SECOND.toDouble() // переводим счетчик в секунды
+        val multiplier = (curSeconds / GAME_DURATION).coerceIn(0.0, 1.0)
+        return startSpeed + ( (maximumSpeed - startSpeed) * multiplier )
+    }
+
     fun moveJumpRope(jumpRope: Entity) {
-        val jumpRopeSpeed = gameMeta?.jumpRopeSpeed ?: 2.0
-        val speedPerUpdate = jumpRopeSpeed / 10.0
+        val jumpRopeSpeed = speedJumpRopes[jumpRope.uniqueId] ?: return
+        val speedPerUpdate = jumpRopeSpeed / UPDATES_PER_SECOND
         val endLoc = jumpRopeMapMeta?.jumpRopeSpawns?.second?: return
 
         val curX = jumpRope.x
@@ -112,20 +132,20 @@ class JumpRopeGame : Game() {
         // Сохраняем расстояние до конечной точки, чтобы после телепорта, проверить что мы дошли до конца
         val toEnd = Vec3(jumpRopeEndX - curX, jumpRopeEndY - curY, jumpRopeEndZ - curZ)
         val oldDiff = toEnd.length()
-        if (oldDiff == 0.0){
-            delJumpRope(jumpRope)
+        if (oldDiff == 0.0) {
+            pendingRemoval.add(jumpRope)
             return
         }
 
-        val dir = toEnd.normalize()
-
-        val nextPos = Vec3(
-            curX + dir.x*speedPerUpdate,
-            curY + dir.y*speedPerUpdate,
-            curZ + dir.z*speedPerUpdate)
-
-        val nextLoc = Location(jumpRope.world, nextPos.x, nextPos.y, nextPos.z, jumpRope.yaw, 0f)
-        jumpRope.teleport(nextLoc)
+        val reachedEnd = oldDiff <= speedPerUpdate // проверка, что при следующем телепорте, скакалка достигнет конца
+        val nextLoc = if (reachedEnd) {
+            Location(jumpRope.world, jumpRopeEndX, jumpRopeEndY, jumpRopeEndZ, jumpRope.yaw, 0f)
+        } else {
+            val curPlusDiff = speedPerUpdate / oldDiff
+            Location(jumpRope.world, curX + toEnd.x * curPlusDiff, curY + toEnd.y * curPlusDiff,
+                curZ + toEnd.z * curPlusDiff, jumpRope.yaw, 0f)
+        }
+        if (!jumpRope.teleport(nextLoc)) return
 
         // для каждого игрока проверяем, попал ли он в зону движения скакалки
         val lastLoc = Location(jumpRope.world, curX, curY, curZ)
@@ -133,21 +153,25 @@ class JumpRopeGame : Game() {
         val jumpRopeBoundingBox = buildRopeBoundingBox(lastLoc, nextLoc)
         for (uuid in members) {
             val player = Bukkit.getPlayer(uuid) ?: continue
+            if (player.world != jumpRope.world) continue
             val isTouched = checkTouch(player.boundingBox, jumpRopeBoundingBox)
 
             if (isTouched){
                 player.damage(damage)
+
             }
         }
 
         // Проверяем что скакалке с предыдущей позиции хватило скорости чтобы дойти до конечной точки
-        if (oldDiff <= speedPerUpdate){
+        if (reachedEnd) {
             pendingRemoval.add(jumpRope)
         }
     }
 
     fun spawnJumpRope(startPos: SpawnPoint, endPos: SpawnPoint){
         // Параметры скакалки
+
+        val speedForCur = currentJumpRopeSpeed()
         val jumpRopeLength = gameMeta?.length?.toFloat() ?: 16.0f
         val jumpRopeThickness = gameMeta?.thickness?.toFloat() ?: 0.1f
 
@@ -173,7 +197,7 @@ class JumpRopeGame : Game() {
 
         // спавн в мире
         val display = world.spawn(spawnLocation, BlockDisplay::class.java) { entity ->
-            entity.block = Material.BROWN_WOOL.createBlockData()
+            entity.block = Material.YELLOW_TERRACOTTA.createBlockData()
 
             entity.transformation = Transformation(
                 translation,
@@ -185,6 +209,7 @@ class JumpRopeGame : Game() {
             entity.teleportDuration = 2
             entity.interpolationDuration = 2
         }
+        speedJumpRopes[display.uniqueId] = speedForCur
         activeEntity.add(display)
     }
 
@@ -229,14 +254,15 @@ class JumpRopeGame : Game() {
         }
         pendingRemoval.clear()
 
-        if (timeCounter <= 0L){
-            timeCounter = (gameMeta?.spawnInterval?: 5L) * 10L
+        if (spawnTimeCounter <= 0L){
+            spawnTimeCounter = (gameMeta?.spawnInterval?: 5L) * UPDATES_PER_SECOND
             val spawnLoc = jumpRopeMapMeta?.jumpRopeSpawns?.first?: return
             val endLoc = jumpRopeMapMeta?.jumpRopeSpawns?.second?: return
             spawnJumpRope(spawnLoc, endLoc)
         }
 
-        timeCounter--
+        spawnTimeCounter--
+        elapsedUpdatesCounter++
 
         for (display in activeEntity){
             if (display.isValid){
@@ -244,7 +270,11 @@ class JumpRopeGame : Game() {
             }
         }
 
-        activeEntity.removeAll { !it.isValid || it in pendingRemoval }
+        activeEntity.removeAll { display ->
+            val finished = !display.isValid || display in pendingRemoval
+            if (finished) speedJumpRopes.remove(display.uniqueId)
+            finished
+        }
     }
 
     override fun getGameState(): GameState {
@@ -253,9 +283,13 @@ class JumpRopeGame : Game() {
 
     override fun finish() {
         state = GameState.FINISH
+        clearRopes()
+    }
 
+    fun clearRopes() {
         activeEntity.forEach { it.remove() }
         activeEntity.clear()
+        speedJumpRopes.clear()
         pendingRemoval.forEach { it.remove() }
         pendingRemoval.clear()
     }

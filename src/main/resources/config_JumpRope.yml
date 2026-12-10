@@ -1,7 +1,7 @@
 default:
   enabled: true
   single: true
-  duration: 60
+  duration: 30
   displayName: Скакалка
   description: Выживи на арене!
   maps:
@@ -9,6 +9,7 @@ default:
 
 meta:
   jump_rope_speed: 12
+  jump_rope_max_speed: 30
   spawn_interval: 1
   length: 16.0
   thickness: 0.1
