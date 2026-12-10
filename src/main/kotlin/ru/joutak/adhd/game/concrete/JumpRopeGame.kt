@@ -158,7 +158,7 @@ class JumpRopeGame : Game() {
 
             if (isTouched){
                 player.damage(damage)
-
+                if (state != GameState.RUN) return
             }
         }
 
@@ -265,9 +265,10 @@ class JumpRopeGame : Game() {
         elapsedUpdatesCounter++
 
         for (display in activeEntity){
-            if (display.isValid){
-                moveJumpRope(display)
-            }
+            if (!display.isValid){continue}
+            moveJumpRope(display)
+
+            if (state != GameState.RUN) return
         }
 
         activeEntity.removeAll { display ->
@@ -284,6 +285,12 @@ class JumpRopeGame : Game() {
     override fun finish() {
         state = GameState.FINISH
         clearRopes()
+        for (uuid in members){
+            val player = Bukkit.getPlayer(uuid) ?: continue
+            if (player.isDead || player.health <= 0.0) continue
+
+            result[uuid] = 1.0
+        }
     }
 
     fun clearRopes() {

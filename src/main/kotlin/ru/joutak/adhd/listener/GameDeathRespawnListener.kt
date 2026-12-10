@@ -90,6 +90,8 @@ class GameDeathRespawnListener : Listener {
 
             is JumpRopeGame -> {
                 respawns[event.player.uniqueId] = getDefaultSpawn(event.player)
+
+                game.finish()
             }
 
             else -> respawns[event.player.uniqueId] = getDefaultSpawn(event.player)
