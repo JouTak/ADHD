@@ -278,9 +278,9 @@ class Tournament(
                 val arena = singleArenas[name]!!.random()
 
                 val sGame = when (name) {
-                    //"RPS" -> RPSGame()
-                    //"Casino" -> CasinoGame()
-                    //"Memory" -> MemoryGame()
+                    "RPS" -> RPSGame()
+                    "Casino" -> CasinoGame()
+                    "Memory" -> MemoryGame()
                     "JumpRope" -> JumpRopeGame()
                     else -> error("No such single mode...")
                 }
