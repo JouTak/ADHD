@@ -16,12 +16,14 @@ import ru.joutak.adhd.game.GameState
 import ru.joutak.adhd.game.concrete.JumpRopeGame
 import ru.joutak.adhd.game.concrete.casino.CasinoGame
 import ru.joutak.adhd.game.concrete.KnightsGame
+import ru.joutak.adhd.game.concrete.MathGame
 import ru.joutak.adhd.game.concrete.MemoryGame
 import ru.joutak.adhd.game.concrete.PVPGame
 import ru.joutak.adhd.game.concrete.ParkourGame
 import ru.joutak.adhd.game.concrete.PillarsGame
 import ru.joutak.adhd.game.concrete.RGLightGame
 import ru.joutak.adhd.game.concrete.RPSGame
+import ru.joutak.adhd.game.concrete.RicochetArenaGame
 import ru.joutak.adhd.game.concrete.SnipersGame
 import ru.joutak.adhd.game.concrete.OvertakeGame
 import ru.joutak.adhd.game.concrete.TntBowsGame
@@ -281,6 +283,7 @@ class Tournament(
                     "RPS" -> RPSGame()
                     "Casino" -> CasinoGame()
                     "Memory" -> MemoryGame()
+                    "Math" -> MathGame()
                     "JumpRope" -> JumpRopeGame()
                     else -> error("No such single mode...")
                 }
@@ -347,6 +350,7 @@ class Tournament(
                     "Knights" -> KnightsGame()
                     "Snipers" -> SnipersGame()
                     "Overtake" -> OvertakeGame()
+                    "RicochetArena" -> RicochetArenaGame()
                     "RGLight" -> RGLightGame()
                     "Parkour" -> ParkourGame()
                     "TntBows" -> TntBowsGame()
