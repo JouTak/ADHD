@@ -68,6 +68,15 @@ maps:
           y: 65
           z: 735
           radius: 7
+      jump_rope:
+        start:
+          x: 249
+          y: 65
+          z: 721
+        end:
+          x: 249
+          y: 65
+          z: 748
     spawns:
       0:
         x: 256
