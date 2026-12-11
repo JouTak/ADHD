@@ -9,6 +9,7 @@ import org.bukkit.util.BoundingBox
 import org.bukkit.util.Transformation
 import org.joml.AxisAngle4f
 import org.joml.Vector3f
+import ru.joutak.adhd.config.ADHDConfig
 import ru.joutak.adhd.config.map.meta.concrete.JumpRopeMapMeta
 import ru.joutak.adhd.game.Game
 import ru.joutak.adhd.game.GameState
@@ -23,8 +24,9 @@ class JumpRopeGame : Game() {
 
     private companion object {
         const val UPDATES_PER_SECOND = 10L
-        const val GAME_DURATION = 30.0 // значение надо брать из конфига
     }
+
+    private val gameDuration = ADHDConfig.modes.getValue("JumpRope").duration
 
     lateinit var worldName: String
     lateinit var arena: Arena
@@ -108,7 +110,7 @@ class JumpRopeGame : Game() {
         val startSpeed = gameMeta?.jumpRopeSpeed ?: 2.0
         val maximumSpeed = gameMeta?.jumpRopeMaxSpeed ?: startSpeed
         val curSeconds = elapsedUpdatesCounter.toDouble() / UPDATES_PER_SECOND.toDouble() // переводим счетчик в секунды
-        val multiplier = (curSeconds / GAME_DURATION).coerceIn(0.0, 1.0)
+        val multiplier = (curSeconds / gameDuration).coerceIn(0.0, 1.0)
         return startSpeed + ( (maximumSpeed - startSpeed) * multiplier )
     }
 
@@ -239,10 +241,6 @@ class JumpRopeGame : Game() {
 
     fun giveLayout(player: Player) {
         player.inventory.clear()
-    }
-
-    fun calculateResult(player: Player) {
-        members.filter { uUID -> uUID != player.uniqueId }.forEach { uUID -> result[uUID] = 1.0 }
     }
 
     override fun update() {
