@@ -8,6 +8,6 @@ contributors: []
 website: ${WEBSITE}
 
 depend: []
-softdepend: ['PlaceholderAPI', 'Multiverse-Core']
+softdepend: ['PlaceholderAPI']
 libraries:
   - 'org.jetbrains.kotlin:kotlin-stdlib:${KOTLIN_VERSION}'
