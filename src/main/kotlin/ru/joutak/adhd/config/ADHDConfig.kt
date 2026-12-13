@@ -17,9 +17,11 @@ import ru.joutak.adhd.game.concrete.RGLightGame
 import ru.joutak.adhd.game.mode.Mode
 import ru.joutak.adhd.game.mode.loader.concrete.CasinoModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.KnightsModeMetaLoader
+import ru.joutak.adhd.game.mode.loader.concrete.MathModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.OvertakeModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.PVPModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.PillarsModeMetaLoader
+import ru.joutak.adhd.game.mode.loader.concrete.RicochetArenaModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.SnipersModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.TntBowsModeMetaLoader
 import ru.joutak.adhd.game.mode.meta.ModeMeta
@@ -36,13 +38,15 @@ object ADHDConfig {
         Pair("Knights", KnightsModeMetaLoader()),
         Pair("Snipers", SnipersModeMetaLoader()),
         Pair("Pillars", PillarsModeMetaLoader()),
+        Pair("RicochetArena", RicochetArenaModeMetaLoader()),
         Pair("RPS", null),
         Pair("Memory", null),
         Pair("Casino", CasinoModeMetaLoader()),
         Pair("Overtake", OvertakeModeMetaLoader()),
         Pair("TntBows", TntBowsModeMetaLoader()),
         Pair("RGLight", null),
-        Pair("Parkour", null)
+        Pair("Parkour", null),
+        Pair("Math", MathModeMetaLoader())
     )
 
     var maxPlayers = 4
