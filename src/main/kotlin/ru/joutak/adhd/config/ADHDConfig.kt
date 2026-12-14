@@ -25,6 +25,7 @@ import ru.joutak.adhd.game.mode.loader.concrete.RicochetArenaModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.SnipersModeMetaLoader
 import ru.joutak.adhd.game.mode.loader.concrete.TntBowsModeMetaLoader
 import ru.joutak.adhd.game.mode.meta.ModeMeta
+import ru.joutak.adhd.game.mode.meta.concrete.HammerRunnerModeMeta
 import ru.joutak.adhd.tournament.TournamentManager
 import ru.joutak.adhd.world.ConfigMap
 import ru.joutak.adhd.world.SpawnPoint
@@ -46,7 +47,8 @@ object ADHDConfig {
         Pair("TntBows", TntBowsModeMetaLoader()),
         Pair("RGLight", null),
         Pair("Parkour", null),
-        Pair("Math", MathModeMetaLoader())
+        Pair("Math", MathModeMetaLoader()),
+        Pair("HammerRunner", HammerRunnerModeMetaLoader())
     )
 
     var maxPlayers = 4
