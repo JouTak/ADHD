@@ -14,6 +14,7 @@ import ru.joutak.adhd.game.Game
 import ru.joutak.adhd.game.GameInfo
 import ru.joutak.adhd.game.GameState
 import ru.joutak.adhd.game.concrete.*
+import ru.joutak.adhd.game.concrete.casino.CasinoGame
 import ru.joutak.adhd.listener.ArenaSwitchListener
 import ru.joutak.adhd.listener.KeepInventoryListener
 import ru.joutak.adhd.ui.GameScoreboardManager
