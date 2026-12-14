@@ -15,15 +15,7 @@ import ru.joutak.adhd.config.map.loader.concrete.VentilatorMapMetaLoader
 import ru.joutak.adhd.config.map.meta.MapMeta
 import ru.joutak.adhd.game.concrete.RGLightGame
 import ru.joutak.adhd.game.mode.Mode
-import ru.joutak.adhd.game.mode.loader.concrete.CasinoModeMetaLoader
-import ru.joutak.adhd.game.mode.loader.concrete.KnightsModeMetaLoader
-import ru.joutak.adhd.game.mode.loader.concrete.MathModeMetaLoader
-import ru.joutak.adhd.game.mode.loader.concrete.OvertakeModeMetaLoader
-import ru.joutak.adhd.game.mode.loader.concrete.PVPModeMetaLoader
-import ru.joutak.adhd.game.mode.loader.concrete.PillarsModeMetaLoader
-import ru.joutak.adhd.game.mode.loader.concrete.RicochetArenaModeMetaLoader
-import ru.joutak.adhd.game.mode.loader.concrete.SnipersModeMetaLoader
-import ru.joutak.adhd.game.mode.loader.concrete.TntBowsModeMetaLoader
+import ru.joutak.adhd.game.mode.loader.concrete.*
 import ru.joutak.adhd.game.mode.meta.ModeMeta
 import ru.joutak.adhd.game.mode.meta.concrete.HammerRunnerModeMeta
 import ru.joutak.adhd.tournament.TournamentManager
