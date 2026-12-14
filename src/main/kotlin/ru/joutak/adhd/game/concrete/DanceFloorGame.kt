@@ -12,6 +12,7 @@ import ru.joutak.adhd.world.SpawnPoint
 import org.bukkit.entity.Player
 import ru.joutak.adhd.ADHDPlugin
 import ru.joutak.adhd.listener.FreezeListener
+import kotlin.random.Random
 
 import java.util.*
 
@@ -40,6 +41,7 @@ class DanceFloorGame : Game() {
     var prevLoc = mutableMapOf<UUID, Pair<Int, Int>>()
     var respawns = mutableMapOf<UUID, Location>()
     var state = GameState.START
+    val random = Random.Default
 
 
     override fun start(worldName: String, arena: Arena, members: Set<UUID>, modeMeta: ModeMeta?) {
@@ -134,9 +136,9 @@ class DanceFloorGame : Game() {
 
     fun generateBlock(){
         var type: Material = red_material
-        val x: Int = Random.nextInt(width)
-        val z: Int = Random.nextInt(length)
-        if (Random.nextDouble(0.0, 1.0) <= chance) type = green_material
+        val x: Int = random.nextInt(width)
+        val z: Int = random.nextInt(length)
+        if (random.nextDouble(0.0, 1.0) <= chance) type = green_material
         world.getBlockAt(x + lx + 1, ly, z + lz + 1).type = type
         world.getBlockAt(-x  + lx - 1, ly, z + lz + 1).type = type
     }
