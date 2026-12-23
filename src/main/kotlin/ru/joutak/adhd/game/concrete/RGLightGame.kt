@@ -74,12 +74,11 @@ class RGLightGame : Game() {
         val world = Bukkit.getWorld(worldName)!!
 
         val offsetX = floor(arena.spawnPoints[0].x / 512) * 512
-        val offsetZ = floor(arena.spawnPoints[0].z / 512) * 512
 
         val mapMeta = arena.metas["rglight"] as? RGLightMapMeta
         val wardenSpawnPoint = mapMeta?.wardenSpawnPoint
         finishX = mapMeta?.finishX?.plus(offsetX)
-        finishZ = mapMeta?.finishZ?.plus(offsetZ)
+        finishZ = mapMeta?.finishZ
 
 
         for (uuid in members) {
@@ -102,7 +101,7 @@ class RGLightGame : Game() {
                 world,
                 wardenSpawnPoint.x + offsetX,
                 wardenSpawnPoint.y,
-                wardenSpawnPoint.z + offsetZ,
+                wardenSpawnPoint.z,
                 wardenSpawnPoint.yaw,
                 wardenSpawnPoint.pitch
             )
