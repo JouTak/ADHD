@@ -118,6 +118,9 @@ maps:
             x: 271.5
             y: 70.5
             z: 1795.5
+            width: 1
+            height: 1
+          borderY: -50
       pillars:
         banned_sets: [OP, BLOCKS]
       memory:
