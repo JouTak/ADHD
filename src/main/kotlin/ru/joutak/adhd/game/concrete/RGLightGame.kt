@@ -26,6 +26,7 @@ import ru.joutak.adhd.world.Arena
 import ru.joutak.adhd.world.SpawnPoint
 import java.time.Duration
 import java.util.UUID
+import kotlin.math.floor
 
 class RGLightGame : Game() {
 
@@ -72,9 +73,11 @@ class RGLightGame : Game() {
 
         val world = Bukkit.getWorld(worldName)!!
 
+        val offsetX = floor(arena.spawnPoints[0].x / 512) * 512
+
         val mapMeta = arena.metas["rglight"] as? RGLightMapMeta
         val wardenSpawnPoint = mapMeta?.wardenSpawnPoint
-        finishX = mapMeta?.finishX
+        finishX = mapMeta?.finishX?.plus(offsetX)
         finishZ = mapMeta?.finishZ
 
 
@@ -94,7 +97,14 @@ class RGLightGame : Game() {
         }
 
         if (wardenSpawnPoint != null) {
-            val loc = Location(world, wardenSpawnPoint.x, wardenSpawnPoint.y, wardenSpawnPoint.z, wardenSpawnPoint.yaw, wardenSpawnPoint.pitch)
+            val loc = Location(
+                world,
+                wardenSpawnPoint.x + offsetX,
+                wardenSpawnPoint.y,
+                wardenSpawnPoint.z,
+                wardenSpawnPoint.yaw,
+                wardenSpawnPoint.pitch
+            )
             warden = world.spawn(loc, Warden::class.java)
             warden?.setAI(false)
             targetYaw = wardenSpawnPoint.yaw
