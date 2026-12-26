@@ -10,13 +10,14 @@ import ru.joutak.adhd.tournament.TournamentStatus
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.ceil
 
 object WorldManager {
 
     val worldNameByTournaments = mutableMapOf<Tournament, String>()
 
-    var worldId = 0
+    private val worldId = AtomicInteger()
 
     fun isAvailable(): Boolean {
         val worldFolder = Bukkit.getServer()
@@ -57,7 +58,7 @@ object WorldManager {
             .resolve("minecraft")
             .resolve(ADHDConfig.templateWorldName)
 
-        val worldName = "${ADHDConfig.templateWorldName}_${worldId++}"
+        val worldName = "${ADHDConfig.templateWorldName}_${worldId.getAndIncrement()}"
 
         val target = Bukkit.getServer().levelDirectory
             .resolve("dimensions")
@@ -122,7 +123,7 @@ object WorldManager {
             singleArenas[name] = adjustedArenas
         }
 
-        RegionManager.copy(worldName, arenaPointers)
+        RegionManager.copy(worldName, target.resolve("region").toFile(), arenaPointers)
 
         worldNameByTournaments[tournament] = worldName
 

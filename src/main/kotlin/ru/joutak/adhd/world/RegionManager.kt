@@ -6,56 +6,47 @@ import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.chunk.storage.RegionFile
 import net.minecraft.world.level.chunk.storage.RegionStorageInfo
-import org.bukkit.Bukkit
 import ru.joutak.adhd.ADHDPlugin
 import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import kotlin.jvm.optionals.getOrNull
 
 object RegionManager {
 
-    val executor: ExecutorService = Executors.newFixedThreadPool((Runtime.getRuntime().availableProcessors() - 2).coerceAtLeast(1))
+    private val executor: ExecutorService = Executors.newFixedThreadPool((Runtime.getRuntime().availableProcessors() - 2).coerceAtLeast(1))
 
-    var cachedMain: Map<Int, Map<ChunkPos, CompoundTag>> = emptyMap()
+    private val VOID_NAMES = setOf("minecraft:air", "minecraft:cave_air", "minecraft:void_air")
 
-    var cachedMainFiles = mutableMapOf<Int, File>()
+    fun copy(worldName: String, regionsFolder: File, arenaPointers: Map<Int, Int>) {
+        val futures = arenaPointers.map { (regionZ, amount) ->
+            CompletableFuture.runAsync({
+                val source = File(regionsFolder, "r.0.$regionZ.mca")
+                if (!source.isFile) {
+                    ADHDPlugin.instance.logger.warning("Arena $regionZ in $worldName: missing source region ${source.name}")
+                    return@runAsync
+                }
+                if (amount <= 1) return@runAsync
 
-    var cacheFlag = false
-
-    val VOID_NAMES = setOf("minecraft:air", "minecraft:cave_air", "minecraft:void_air")
-
-    fun copy(worldName: String, arenaPointers: Map<Int, Int>) {
-        if (!cacheFlag) {
-            cacheRegions(worldName)
-        }
-
-        val regionsFolder = Bukkit.getServer().levelDirectory
-            .resolve("dimensions")
-            .resolve("minecraft")
-            .resolve(worldName)
-            .resolve("region")
-            .toFile()
-
-        val futures = mutableListOf<CompletableFuture<Void>>()
-
-        for (regionZ in arenaPointers.keys) {
-            cachedMain[regionZ] ?: continue
-
-            val amount = arenaPointers[regionZ]!!
-
-            for (regionX in 1..<amount) {
-                val file = File(regionsFolder, "r.$regionX.$regionZ.mca")
-
-                futures += CompletableFuture.runAsync({copySingleRegion(file, worldName, regionZ, regionX * 32)}, executor)
-            }
+                val chunks = readRegion(source, regionZ, worldName)
+                for (regionX in 1..<amount) {
+                    val target = File(regionsFolder, "r.$regionX.$regionZ.mca")
+                    copySingleRegion(target, worldName, chunks, regionX * 32)
+                }
+            }, executor)
         }
 
         CompletableFuture.allOf(*futures.toTypedArray()).join()
     }
 
-    fun copySingleRegion(target: File, worldName: String, regionZ: Int, shiftChunksX: Int) {
+    private fun copySingleRegion(
+        target: File,
+        worldName: String,
+        chunks: Map<ChunkPos, CompoundTag>,
+        shiftChunksX: Int,
+    ) {
+        Files.deleteIfExists(target.toPath())
         RegionFile(
             RegionStorageInfo(
                 worldName,
@@ -66,15 +57,12 @@ object RegionManager {
             target.parentFile.toPath(),
             true
         ).use { region ->
-            val chunks = cachedMain[regionZ]!!
-
             for ((oldPos, oTag) in chunks) {
                 val tag = oTag.copy()
+                val newPos = ChunkPos(oldPos.x + shiftChunksX, oldPos.z)
 
-                tag.putInt(
-                    "xPos",
-                    tag.getInt("xPos").getOrNull()!! + shiftChunksX
-                )
+                tag.putInt("xPos", newPos.x)
+                tag.putInt("zPos", newPos.z)
 
                 tag.getList("block_entities")
                     .ifPresent { list ->
@@ -83,56 +71,21 @@ object RegionManager {
                                 .ifPresent { be ->
                                     be.putInt(
                                         "x",
-                                        be.getInt("x").getOrNull()!! +
+                                        be.getInt("x").orElseThrow() +
                                                 shiftChunksX * 16
                                     )
                                 }
                         }
                     }
 
-                region.getChunkDataOutputStream(ChunkPos(oldPos.x + shiftChunksX, oldPos.z)).use { out ->
+                region.getChunkDataOutputStream(newPos).use { out ->
                     NbtIo.write(tag, out)
                 }
             }
         }
     }
 
-    fun cacheRegions(worldName: String) {
-        val regionsFolder = Bukkit.getServer().levelDirectory
-            .resolve("dimensions")
-            .resolve("minecraft")
-            .resolve(worldName)
-            .resolve("region")
-            .toFile()
-
-        val futures = mutableListOf<CompletableFuture<RegionData>>()
-
-        val regex = Regex("""r\.0\.(\d+)\.mca""")
-
-        cachedMainFiles.clear()
-
-        for (file in regionsFolder.listFiles()) {
-            val match = regex.find(file.name)
-
-            if (match != null) {
-                val regionZ = match.groupValues[1].toInt()
-
-                cachedMainFiles[regionZ] = file
-
-                futures += CompletableFuture.supplyAsync({cacheRegion(file, regionZ, worldName)}, executor)
-            }
-        }
-
-        CompletableFuture.allOf(*futures.toTypedArray()).join()
-
-        cachedMain = futures.map { it.join() }.associate { it.regionId to it.chunks }
-
-        cacheFlag = true
-
-        ADHDPlugin.instance.logger.info("Кэшированы регионы ${cachedMain.keys}")
-    }
-
-    fun cacheRegion(source: File, regionZ: Int, worldName: String): RegionData {
+    private fun readRegion(source: File, regionZ: Int, worldName: String): Map<ChunkPos, CompoundTag> {
         val chunks = mutableMapOf<ChunkPos, CompoundTag>()
 
         RegionFile(
@@ -149,11 +102,7 @@ object RegionManager {
                 for (z in 0 until 32) {
                     val pos = ChunkPos(x, regionZ * 32 + z)
 
-                    val input = region.getChunkDataInputStream(pos) ?: continue
-
-                    val tag = NbtIo.read(input).copy()
-
-                    input.close()
+                    val tag = region.getChunkDataInputStream(pos)?.use { NbtIo.read(it) } ?: continue
 
                     if (!isEmptyChunk(tag)) {
                         chunks[pos] = tag
@@ -162,10 +111,10 @@ object RegionManager {
             }
         }
 
-        return RegionData(regionZ, chunks)
+        return chunks
     }
 
-    fun isEmptyChunk(chunk: CompoundTag): Boolean {
+    private fun isEmptyChunk(chunk: CompoundTag): Boolean {
         val bEs = chunk.getList("block_entities").orElse(null)
 
         if (bEs != null) {
