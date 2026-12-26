@@ -2,6 +2,7 @@ package ru.joutak.adhd.world
 
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtIo
+import net.minecraft.nbt.Tag
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.chunk.storage.RegionFile
@@ -165,29 +166,40 @@ object RegionManager {
         return RegionData(regionZ, chunks)
     }
 
-    fun isEmptyChunk(chunk: CompoundTag): Boolean {
-        val bEs = chunk.getList("block_entities").orElse(null)
+    private fun getBlockName(tag: Tag): String? {
+        tag.asString().orElse(null)?.let { return it }
 
-        if (bEs != null) {
-            if (!bEs.isEmpty) {
-                return false
-            }
+        val compound = tag.asCompound().orElse(null) ?: return null
+
+        return compound.getString("id").orElse(null)
+            ?: compound.getString("Name").orElse(null)
+            ?: compound.getString("").orElse(null)
+    }
+
+    fun isEmptyChunk(chunk: CompoundTag): Boolean {
+        val blockEntities = chunk.getList("block_entities").orElse(null)
+
+        if (blockEntities != null && !blockEntities.isEmpty) {
+            return false
         }
 
-        for (i in chunk.getList("sections").stream()) {
-            for (j in i.stream()) {
-                val section = j.asCompound().orElse(null) ?: continue
+        val sections = chunk.getList("sections").orElse(null) ?: return true
 
-                val palette = section.getCompound("block_states").orElse(null)?.getList("palette")?.orElse(null) ?: continue
+        for (sectionTag in sections) {
+            val section = sectionTag.asCompound().orElse(null) ?: return false
 
-                for (bTag in palette.stream()) {
-                    val block = bTag.asCompound().orElse(null) ?: continue
+            val palette = section
+                .getCompound("block_states")
+                .orElse(null)
+                ?.getList("palette")
+                ?.orElse(null)
+                ?: return false
 
-                    val name = block.getString("Name").orElse(null) ?: continue
+            for (blockTag in palette) {
+                val name = getBlockName(blockTag) ?: return false
 
-                    if (name !in VOID_NAMES) {
-                        return false
-                    }
+                if (name !in VOID_NAMES) {
+                    return false
                 }
             }
         }
