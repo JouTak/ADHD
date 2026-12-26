@@ -287,17 +287,22 @@ class RGLightGame : Game() {
 
     fun hasFinished(player: Player): Boolean = player.uniqueId in finished
 
-    fun isOnFinishLine(player: Player) : Boolean {
+    fun isOnFinishLine(player: Player): Boolean {
         val loc = player.location
+        val spawn = playerSpawns[player.uniqueId] ?: arena.spawnPoints.first()
 
-        finishZ?.let {
-            return loc.z >= it
+        finishZ?.let { finish ->
+            return hasReachedFinish(loc.z, spawn.z, finish)
         }
 
-        finishX?.let {
-            return loc.x >= it
+        finishX?.let { finish ->
+            return hasReachedFinish(loc.x, spawn.x, finish)
         }
         return false
+    }
+
+    private fun hasReachedFinish(position: Double, spawn: Double, finish: Double): Boolean {
+        return if (spawn > finish) position <= finish else position >= finish
     }
 
     fun calculateResult(player: Player){
