@@ -55,7 +55,7 @@ class OvertakeGame : Game() {
 
     var ticks = 0
 
-    var pointer = 0.0
+    var offset = 0.0
 
     override fun start(
         worldName: String, 
@@ -68,11 +68,9 @@ class OvertakeGame : Game() {
         this.members = members
         this.meta = modeMeta as OvertakeModeMeta
 
+        offset = floor(arena.spawnPoints[0].x / 512) * 512
         val world = Bukkit.getWorld(worldName)!!
         world.setGameRule(GameRules.FALL_DAMAGE, false)
-
-        val baseX = ADHDConfig.configMaps[1]!!.spawnPoints[0].x
-        pointer = floor((arena.spawnPoints[0].x - baseX) / 512)
 
         for (corner in calculateCorners()) {
             val loc = Location(world, corner.first, corner.second, corner.third)
@@ -162,7 +160,7 @@ class OvertakeGame : Game() {
         val corners = mutableListOf<Triple<Double, Double, Double>>()
         for (i in listOf(1, -1)) {
             for (j in listOf(1, -1)) {
-                corners.add(Triple(mapMeta.center.x + 512 * pointer + mapMeta.radius * i,
+                corners.add(Triple(mapMeta.center.x + offset + mapMeta.radius * i,
                     mapMeta.center.y, mapMeta.center.z + mapMeta.radius * j))
             }
         }
