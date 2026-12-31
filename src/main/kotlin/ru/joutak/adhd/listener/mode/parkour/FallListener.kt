@@ -19,6 +19,7 @@ class FallListener : Listener {
 
             if (loc.y <= game.borderY) {
                 val checkpoint = game.spawns[player.uniqueId]?.lastOrNull() ?: return
+                player.fallDistance = 0.0f
                 player.teleport(game.toLocation(checkpoint))
             }
         }

@@ -44,7 +44,7 @@ class ZoneListener : Listener {
         val center = overtakeMapMeta.center
         val radius = overtakeMapMeta.radius
 
-        if (location.x in (center.x + 512 * game.pointer - radius)..(center.x + 512 * game.pointer + radius) &&
+        if (location.x in (center.x + game.offset - radius)..(center.x + game.offset + radius) &&
             location.z in (center.z - radius)..(center.z + radius)) {
             return true
         } else {
