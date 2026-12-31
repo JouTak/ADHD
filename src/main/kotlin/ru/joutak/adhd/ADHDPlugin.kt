@@ -53,7 +53,7 @@ class ADHDPlugin : JavaPlugin() {
         Bukkit.getPluginManager().registerEvents(ru.joutak.adhd.listener.mode.parkour.FallListener(), instance)
         Bukkit.getPluginManager().registerEvents(ru.joutak.adhd.listener.mode.parkour.CheckpointListener(), instance)
         Bukkit.getPluginManager().registerEvents(ru.joutak.adhd.listener.mode.math.ChatListener(), instance)
-
+        Bukkit.getPluginManager().registerEvents(ru.joutak.adhd.listener.mode.saper.ClickListener(), instance)
 
         lifecycleManager.registerEventHandler(LifecycleEvents.COMMANDS) { event ->
             event.registrar().register(
