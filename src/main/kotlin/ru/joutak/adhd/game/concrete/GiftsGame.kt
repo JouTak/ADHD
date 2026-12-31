@@ -13,6 +13,7 @@ import org.bukkit.Sound
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.Skull
+import org.bukkit.block.data.Openable
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import ru.joutak.adhd.ADHDPlugin
@@ -48,6 +49,8 @@ class GiftsGame : Game() {
     private data class Gift(val x: Int, val y: Int, val z: Int) {
         var collected: Boolean = false
     }
+
+    private data class Spot(val x: Int, val y: Int, val z: Int)
 
     /** A block placed by a participant during the round; removed again in [finish]. */
     private data class PlacedBlock(val x: Int, val y: Int, val z: Int, val material: Material)
@@ -276,9 +279,18 @@ class GiftsGame : Game() {
 
         player.playSound(player.location, Sound.ENTITY_ITEM_PICKUP, 1.0f, 1.2f)
 
-        if (gifts.all { it.collected }) {
+        if (shouldFinishEarly()) {
             finish()
         }
+    }
+
+    private fun shouldFinishEarly(): Boolean {
+        val remaining = gifts.count { !it.collected }
+        if (remaining == 0) return true
+        if (members.size < 2) return false
+
+        val sortedScores = members.map { scores[it] ?: 0 }.sortedDescending()
+        return sortedScores[0] > sortedScores[1] + remaining
     }
 
     private fun sendActionBars() {
@@ -389,26 +401,22 @@ class GiftsGame : Game() {
     }
 
     /**
-     * Scatters [GiftsModeMeta.count] gifts over the reachable floor inside [rect].
-     *
-     * Columns of the rect (plus a margin, so the flood fill can leave and re-enter the rect) are
-     * resolved to a standing surface, flood filled from the spawns, filtered by distance to the
-     * spawns, then thinned by a random Chebyshev [GiftsMapMeta.spacing]. When the floor cannot hold
-     * the requested count at that spacing, the spacing is relaxed by one and the thinning retried,
-     * down to 1; a shortfall is logged with the achieved count and, past the top spots, the
-     * remaining reachable columns are tried as backfill so that a blocked column does not silently
-     * shrink the round.
+     * Scatters [GiftsModeMeta.count] gifts over reachable 3D surfaces inside [rect], including
+     * building interiors (through open doorways and wooden doors) and elevated ledges/roofs
+     * reachable with the building stack.
      *
      * Returns the number of gifts actually placed.
      */
     private fun scatterGifts(world: World, rect: Rect, mapMeta: GiftsMapMeta): Int {
         val referenceY = floor(arena.spawnPoints.maxOf { it.y }).toInt()
-        val surfaces = SurfaceCache(world, referenceY)
-        val reachable = reachableColumns(surfaces, rect.expanded(BFS_MARGIN))
+        val area = rect.expanded(BFS_MARGIN)
+        val minY = maxOf(world.minHeight + 1, referenceY - MAX_DROP_BELOW)
+        val maxY = minOf(world.maxHeight - 2, referenceY + MAX_CLIMB_ABOVE)
+        val reachable = reachableSpots(world, rect, area, minY, maxY)
 
-        val candidates = reachable.filter { (x, z) ->
-            rect.contains(x, z) && arena.spawnPoints.all { spawn ->
-                maxOf(abs(x + 0.5 - spawn.x), abs(z + 0.5 - spawn.z)) >= SPAWN_CLEARANCE
+        val candidates = reachable.filter { spot ->
+            arena.spawnPoints.all { spawn ->
+                maxOf(abs(spot.x + 0.5 - spawn.x), abs(spot.z + 0.5 - spawn.z)) >= SPAWN_CLEARANCE
             }
         }
 
@@ -429,28 +437,24 @@ class GiftsGame : Game() {
 
         var placed = 0
 
-        for ((x, z) in spots) {
+        for (spot in spots) {
             if (placed >= meta.count) break
 
-            val surfaceY = surfaces.surfaceAt(x, z) ?: continue
-
-            if (placeGift(world, x, surfaceY + 1, z)) placed++
+            if (placeGift(world, spot.x, spot.y, spot.z)) placed++
         }
 
         if (placed < meta.count) {
-            for ((x, z) in candidates.shuffled(Random)) {
+            for (spot in candidates.shuffled(Random)) {
                 if (placed >= meta.count) break
 
-                val surfaceY = surfaces.surfaceAt(x, z) ?: continue
-
-                if (placeGift(world, x, surfaceY + 1, z)) placed++
+                if (placeGift(world, spot.x, spot.y, spot.z)) placed++
             }
         }
 
         if (placed < meta.count) {
             ADHDPlugin.instance.logger.warning(
                 "Gifts: placed $placed of ${meta.count} gifts in $rect of $worldName " +
-                    "(spacing $spacing, ${candidates.size} reachable candidate columns)",
+                    "(spacing $spacing, ${candidates.size} reachable candidate spots)",
             )
         }
 
@@ -458,98 +462,138 @@ class GiftsGame : Game() {
     }
 
     /**
-     * Picks at most [GiftsModeMeta.count] candidate columns whose Chebyshev distance to every already
-     * picked column is at least [spacing]. Every relaxation pass reshuffles the candidates, so the
-     * result is random; the caller keeps the pass that fits the count.
+     * Picks at most [GiftsModeMeta.count] candidate spots whose 3D Chebyshev distance to every
+     * already picked spot is at least [spacing].
      */
-    private fun pickSpots(candidates: List<Pair<Int, Int>>, spacing: Int): List<Pair<Int, Int>> {
-        val picked = ArrayList<Pair<Int, Int>>(meta.count.coerceAtLeast(0))
+    private fun pickSpots(candidates: List<Spot>, spacing: Int): List<Spot> {
+        val picked = ArrayList<Spot>(meta.count.coerceAtLeast(0))
 
-        for ((x, z) in candidates.shuffled(Random)) {
+        for (spot in candidates.shuffled(Random)) {
             if (picked.size >= meta.count) break
 
-            if (picked.any { maxOf(abs(it.first - x), abs(it.second - z)) < spacing }) continue
+            if (picked.any {
+                    maxOf(abs(it.x - spot.x), abs(it.y - spot.y), abs(it.z - spot.z)) < spacing
+                }
+            ) {
+                continue
+            }
 
-            picked.add(x to z)
+            picked.add(spot)
         }
 
         return picked
     }
 
     /**
-     * Flood fill over the 8 horizontal neighbours of [area], seeded from the column nearest to every
-     * spawn. A step is allowed only when the standing surface of the two columns differs by at most
-     * [MAX_STEP] blocks, which keeps gifts on the floor the players can actually walk to.
+     * 3D flood fill seeded from the spawns within [area] x [minY..maxY].
+     *
+     * Players can walk horizontally (including through wooden doors/gates) and climb/drop
+     * vertically with the temporary building stack. Any visited air cell standing on a solid
+     * non-barrier floor inside [rect] is collected as a candidate gift spot.
      */
-    private fun reachableColumns(surfaces: SurfaceCache, area: Rect): List<Pair<Int, Int>> {
-        val visited = HashSet<Long>()
-        val queue = ArrayDeque<Pair<Int, Int>>()
+    private fun reachableSpots(
+        world: World,
+        rect: Rect,
+        area: Rect,
+        minY: Int,
+        maxY: Int,
+    ): List<Spot> {
+        if (minY > maxY) return emptyList()
 
-        for (spawn in arena.spawnPoints) {
-            val seed = findSeed(surfaces, spawn) ?: continue
+        val width = area.maxX - area.minX + 1
+        val depth = area.maxZ - area.minZ + 1
+        val height = maxY - minY + 1
+        val total = width * depth * height
+        if (total <= 0) return emptyList()
 
-            if (!visited.add(columnKey(seed.first, seed.second))) continue
+        val grid = BlockGrid(world, area.minX, minY - 1, area.minZ, width, height + 2, depth)
+        val visited = BooleanArray(total)
+        val queue = IntArray(total)
+        var head = 0
+        var tail = 0
 
-            queue.addLast(seed)
+        fun indexOf(x: Int, y: Int, z: Int): Int =
+            ((y - minY) * depth + (z - area.minZ)) * width + (x - area.minX)
+
+        fun enqueue(x: Int, y: Int, z: Int) {
+            if (!area.contains(x, z) || y !in minY..maxY) return
+            val idx = indexOf(x, y, z)
+            if (visited[idx]) return
+            if (!grid.isPlayerSpace(x, y, z)) return
+
+            visited[idx] = true
+            queue[tail++] = idx
         }
 
-        val reachable = ArrayList<Pair<Int, Int>>()
+        for (spawn in arena.spawnPoints) {
+            val seed = findSeed(grid, area, minY, maxY, spawn) ?: continue
+            enqueue(seed.x, seed.y, seed.z)
+        }
 
-        while (queue.isNotEmpty()) {
-            val (x, z) = queue.removeFirst()
-            val surfaceY = surfaces.surfaceAt(x, z) ?: continue
+        val reachable = ArrayList<Spot>()
+        val planeSize = width * depth
 
-            reachable.add(x to z)
+        while (head < tail) {
+            val idx = queue[head++]
+            val yOff = idx / planeSize
+            val rem = idx - yOff * planeSize
+            val zOff = rem / width
+            val xOff = rem - zOff * width
 
-            for (dx in -1..1) {
-                for (dz in -1..1) {
-                    if (dx == 0 && dz == 0) continue
+            val x = area.minX + xOff
+            val y = minY + yOff
+            val z = area.minZ + zOff
 
-                    val nx = x + dx
-                    val nz = z + dz
-
-                    if (!area.contains(nx, nz)) continue
-                    if (visited.contains(columnKey(nx, nz))) continue
-
-                    val neighbourY = surfaces.surfaceAt(nx, nz) ?: continue
-
-                    if (abs(neighbourY - surfaceY) > MAX_STEP) continue
-
-                    visited.add(columnKey(nx, nz))
-
-                    queue.addLast(nx to nz)
-                }
+            if (rect.contains(x, z) && grid.canPlaceGiftAt(x, y, z)) {
+                reachable.add(Spot(x, y, z))
             }
+
+            enqueue(x + 1, y, z)
+            enqueue(x - 1, y, z)
+            enqueue(x, y, z + 1)
+            enqueue(x, y, z - 1)
+            enqueue(x, y + 1, z)
+            enqueue(x, y - 1, z)
         }
 
         return reachable
     }
 
-    /**
-     * The column nearest to [spawn] whose standing surface is within [MAX_SEED_DROP] blocks of the
-     * spawn feet level. [SEED_RADIUS] is kept small on purpose: the seed must be the spawn cell, a
-     * wider search could start the flood fill on a neighbouring tier.
-     */
-    private fun findSeed(surfaces: SurfaceCache, spawn: SpawnPoint): Pair<Int, Int>? {
+    private fun findSeed(
+        grid: BlockGrid,
+        area: Rect,
+        minY: Int,
+        maxY: Int,
+        spawn: SpawnPoint,
+    ): Spot? {
         val spawnX = floor(spawn.x).toInt()
+        val spawnY = floor(spawn.y).toInt()
         val spawnZ = floor(spawn.z).toInt()
-        val feetY = floor(spawn.y).toInt() - 1
 
-        var best: Pair<Int, Int>? = null
+        if (area.contains(spawnX, spawnZ) && spawnY in minY..maxY && grid.isPlayerSpace(spawnX, spawnY, spawnZ)) {
+            return Spot(spawnX, spawnY, spawnZ)
+        }
+
+        var best: Spot? = null
         var bestDistance = Int.MAX_VALUE
 
         for (dx in -SEED_RADIUS..SEED_RADIUS) {
             for (dz in -SEED_RADIUS..SEED_RADIUS) {
-                val surfaceY = surfaces.surfaceAt(spawnX + dx, spawnZ + dz) ?: continue
+                val x = spawnX + dx
+                val z = spawnZ + dz
+                if (!area.contains(x, z)) continue
 
-                if (abs(surfaceY - feetY) > MAX_SEED_DROP) continue
+                for (dy in -2..2) {
+                    val y = spawnY + dy
+                    if (y !in minY..maxY) continue
+                    if (!grid.isPlayerSpace(x, y, z)) continue
 
-                val distance = dx * dx + dz * dz
+                    val distance = dx * dx + dy * dy + dz * dz
+                    if (distance >= bestDistance) continue
 
-                if (distance >= bestDistance) continue
-
-                bestDistance = distance
-                best = (spawnX + dx) to (spawnZ + dz)
+                    bestDistance = distance
+                    best = Spot(x, y, z)
+                }
             }
         }
 
@@ -612,48 +656,56 @@ class GiftsGame : Game() {
         ticketChunks.clear()
     }
 
-    /**
-     * Cached standing-surface lookup of one arena copy.
-     *
-     * The world is multi-storey (upper tiers and roofs above the plate), so the world height is
-     * useless as a floor hint: the scan starts at [referenceY] plus [SCAN_ABOVE] and walks
-     * [SCAN_DEPTH] blocks down, taking the topmost colliding block whose two blocks above are
-     * passable. Columns without such a block (holes, walls, the void next to the plate) return null.
-     */
-    private class SurfaceCache(private val world: World, private val referenceY: Int) {
+    /** Lazy 3D block classification cache for one arena copy. */
+    private class BlockGrid(
+        private val world: World,
+        private val minX: Int,
+        private val minY: Int,
+        private val minZ: Int,
+        private val width: Int,
+        height: Int,
+        private val depth: Int,
+    ) {
 
-        private val cache = HashMap<Long, Int>()
+        private val kinds = ByteArray(width * depth * height)
 
-        fun surfaceAt(x: Int, z: Int): Int? {
-            val key = columnKey(x, z)
+        fun isPlayerSpace(x: Int, y: Int, z: Int): Boolean =
+            canPass(x, y, z) && canPass(x, y + 1, z)
 
-            cache[key]?.let { return if (it == NO_SURFACE) null else it }
+        fun canPlaceGiftAt(x: Int, y: Int, z: Int): Boolean =
+            kindAt(x, y, z) == AIR && canPass(x, y + 1, z) && kindAt(x, y - 1, z) == FLOOR
 
-            val surface = findStandingSurface(x, z)
-
-            cache[key] = surface ?: NO_SURFACE
-
-            return surface
+        private fun canPass(x: Int, y: Int, z: Int): Boolean {
+            val kind = kindAt(x, y, z)
+            return kind == PASSABLE || kind == AIR
         }
 
-        private fun findStandingSurface(x: Int, z: Int): Int? {
-            val startY = minOf(referenceY + SCAN_ABOVE, world.getHighestBlockYAt(x, z))
+        private fun kindAt(x: Int, y: Int, z: Int): Byte {
+            val idx = ((y - minY) * depth + (z - minZ)) * width + (x - minX)
+            val cached = kinds[idx]
+            if (cached != UNKNOWN) return cached
 
-            for (y in startY downTo startY - SCAN_DEPTH) {
-                if (world.getBlockAt(x, y, z).isPassable) continue
-                if (!world.getBlockAt(x, y + 1, z).isPassable) continue
-                if (!world.getBlockAt(x, y + 2, z).isPassable) continue
-
-                return y
+            val block = world.getBlockAt(x, y, z)
+            val type = block.type
+            val kind = when {
+                type.isAir -> AIR
+                block.isLiquid -> BLOCKED
+                block.isPassable -> PASSABLE
+                type != Material.IRON_DOOR && type != Material.IRON_TRAPDOOR && block.blockData is Openable -> PASSABLE
+                type.isSolid && type != Material.BARRIER -> FLOOR
+                else -> BLOCKED
             }
 
-            return null
+            kinds[idx] = kind
+            return kind
         }
 
         private companion object {
-            private const val NO_SURFACE = Int.MIN_VALUE
-            private const val SCAN_ABOVE = 3
-            private const val SCAN_DEPTH = 4
+            private const val UNKNOWN: Byte = 0
+            private const val BLOCKED: Byte = 1
+            private const val FLOOR: Byte = 2
+            private const val PASSABLE: Byte = 3
+            private const val AIR: Byte = 4
         }
     }
 
@@ -663,17 +715,15 @@ class GiftsGame : Game() {
         /** Minimum Chebyshev distance between gift columns and both spawns. */
         private const val SPAWN_CLEARANCE = 8
 
-        /** Maximum standing-surface height difference a flood-fill step may cross. */
-        private const val MAX_STEP = 1
+        /** Vertical scan window relative to spawn Y (allows interiors and climbing onto roofs). */
+        private const val MAX_CLIMB_ABOVE = 12
+        private const val MAX_DROP_BELOW = 6
 
-        /** Search radius (Chebyshev) around a spawn point for the flood-fill seed column. */
-        private const val SEED_RADIUS = 6
-
-        /** How far the seed surface may sit below the spawn feet level. */
-        private const val MAX_SEED_DROP = 2
+        /** Search radius (Chebyshev) around a spawn point for the flood-fill seed cell. */
+        private const val SEED_RADIUS = 4
 
         /** Flood fill is allowed this many blocks outside the placement rectangle. */
-        private const val BFS_MARGIN = 8
+        private const val BFS_MARGIN = 2
 
         /** Chunk tickets cover the rectangle plus this many blocks. */
         private const val TICKET_MARGIN = 8
@@ -681,8 +731,6 @@ class GiftsGame : Game() {
         private const val TEXTURE_PROPERTY = "textures"
     }
 }
-
-private fun columnKey(x: Int, z: Int): Long = (x.toLong() shl 32) xor (z.toLong() and 0xFFFF_FFFFL)
 
 /** Packs a block position into one key (26 bits per horizontal axis, 12 bits for the height). */
 private fun blockKey(x: Int, y: Int, z: Int): Long =
