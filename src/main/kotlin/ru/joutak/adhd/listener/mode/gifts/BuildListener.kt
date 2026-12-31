@@ -8,6 +8,9 @@ import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.entity.EntityDamageByEntityEvent
 import org.bukkit.event.entity.EntityDamageEvent
+import org.bukkit.event.entity.ItemSpawnEvent
+import org.bukkit.event.hanging.HangingBreakByEntityEvent
+import org.bukkit.event.player.PlayerDropItemEvent
 import ru.joutak.adhd.game.concrete.GiftsGame
 import ru.joutak.adhd.tournament.TournamentManager
 
@@ -83,6 +86,41 @@ class BuildListener : Listener {
 
         val player = event.entity as? Player ?: return
 
+        val game = activeGame(player) ?: return
+
+        if (!game.isRunning()) return
+        if (!game.isMember(player.uniqueId)) return
+
+        event.isCancelled = true
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    fun onDrop(event: PlayerDropItemEvent) {
+        val game = activeGame(event.player) ?: return
+
+        if (!game.isRunning()) return
+        if (!game.isMember(event.player.uniqueId)) return
+
+        event.isCancelled = true
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    fun onItemSpawn(event: ItemSpawnEvent) {
+        val block = event.location.block
+        val game = TournamentManager.activeTournaments
+            .asSequence()
+            .flatMap { it.games.asSequence() }
+            .filterIsInstance<GiftsGame>()
+            .firstOrNull { it.isRunning() && it.isTracked(block) }
+            ?: return
+
+        event.isCancelled = true
+        game.untrack(block)
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    fun onHangingBreak(event: HangingBreakByEntityEvent) {
+        val player = event.remover as? Player ?: return
         val game = activeGame(player) ?: return
 
         if (!game.isRunning()) return

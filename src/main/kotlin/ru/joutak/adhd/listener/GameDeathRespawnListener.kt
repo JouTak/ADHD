@@ -86,8 +86,9 @@ class GameDeathRespawnListener : Listener {
             }
 
             is GiftsGame -> {
-                // A death keeps SURVIVAL semantics (the round runs in SURVIVAL for the building
-                // stack), so the round ends here instead of leaving a lootless participant behind.
+                event.drops.clear()
+                game.calculateResult(event.player)
+
                 respawns[event.player.uniqueId] = getDefaultSpawn(event.player)
 
                 game.finish()

@@ -21,6 +21,7 @@ import ru.joutak.adhd.game.Game
 import ru.joutak.adhd.game.GameState
 import ru.joutak.adhd.game.mode.meta.ModeMeta
 import ru.joutak.adhd.game.mode.meta.concrete.GiftsModeMeta
+import ru.joutak.adhd.tournament.TournamentManager
 import ru.joutak.adhd.world.Arena
 import ru.joutak.adhd.world.SpawnPoint
 import java.util.UUID
@@ -177,13 +178,13 @@ class GiftsGame : Game() {
 
         gifts.clear()
 
-        val best = scores.values.maxOrNull() ?: 0
-        val leaders = scores.filter { it.value == best && best > 0 }.keys
+        if (result.isEmpty() && allMembersActive()) {
+            val best = scores.values.maxOrNull() ?: 0
+            val leaders = scores.filter { it.value == best && best > 0 }.keys
 
-        result.clear()
-
-        if (leaders.size == 1) {
-            result[leaders.first()] = 1.0
+            if (leaders.size == 1) {
+                result[leaders.first()] = 1.0
+            }
         }
 
         for (uuid in members) {
@@ -201,9 +202,10 @@ class GiftsGame : Game() {
                     ),
                 )
 
-                leaders.isEmpty() -> {
+                result.isEmpty() -> {
                     val own = scores[uuid] ?: 0
-                    val subtitle = Component.text("Вы: $own | соперник: $best")
+                    val other = members.filter { it != uuid }.maxOfOrNull { scores[it] ?: 0 } ?: 0
+                    val subtitle = Component.text("Вы: $own | соперник: $other")
 
                     player.showTitle(
                         Title.title(
@@ -221,6 +223,15 @@ class GiftsGame : Game() {
                 )
             }
         }
+    }
+
+    fun calculateResult(player: Player) {
+        result.clear()
+        members.filter { it != player.uniqueId }.forEach { result[it] = 1.0 }
+    }
+
+    private fun allMembersActive(): Boolean = members.all { uuid ->
+        TournamentManager.playerTournaments[uuid]?.playerGames?.get(uuid) === this
     }
 
     override fun summarize(): Map<UUID, Double> = result.toMap()
@@ -264,6 +275,10 @@ class GiftsGame : Game() {
         scores[uuid] = (scores[uuid] ?: 0) + 1
 
         player.playSound(player.location, Sound.ENTITY_ITEM_PICKUP, 1.0f, 1.2f)
+
+        if (gifts.all { it.collected }) {
+            finish()
+        }
     }
 
     private fun sendActionBars() {
@@ -340,7 +355,8 @@ class GiftsGame : Game() {
     }
 
     /** True when [block] was placed by a participant during this round. */
-    fun isTracked(block: Block): Boolean = placedBlocks.containsKey(blockKey(block.x, block.y, block.z))
+    fun isTracked(block: Block): Boolean =
+        block.world.name == worldName && placedBlocks.containsKey(blockKey(block.x, block.y, block.z))
 
     /** Forgets a tracked block (it was broken and refunded). */
     fun untrack(block: Block) {
