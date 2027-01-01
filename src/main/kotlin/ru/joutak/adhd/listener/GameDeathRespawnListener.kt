@@ -8,6 +8,7 @@ import org.bukkit.event.Listener
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerRespawnEvent
 import ru.joutak.adhd.game.GameState
+import ru.joutak.adhd.game.concrete.GiftsGame
 import ru.joutak.adhd.game.concrete.KnightsGame
 import ru.joutak.adhd.game.concrete.PVPGame
 import ru.joutak.adhd.game.concrete.ParkourGame
@@ -77,6 +78,15 @@ class GameDeathRespawnListener : Listener {
             }
 
             is TntBowsGame -> {
+                game.calculateResult(event.player)
+
+                respawns[event.player.uniqueId] = getDefaultSpawn(event.player)
+
+                game.finish()
+            }
+
+            is GiftsGame -> {
+                event.drops.clear()
                 game.calculateResult(event.player)
 
                 respawns[event.player.uniqueId] = getDefaultSpawn(event.player)

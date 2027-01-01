@@ -13,6 +13,7 @@ import ru.joutak.adhd.config.ADHDConfig
 import ru.joutak.adhd.game.Game
 import ru.joutak.adhd.game.GameInfo
 import ru.joutak.adhd.game.GameState
+import ru.joutak.adhd.game.concrete.GiftsGame
 import ru.joutak.adhd.game.concrete.casino.CasinoGame
 import ru.joutak.adhd.game.concrete.KnightsGame
 import ru.joutak.adhd.game.concrete.MathGame
@@ -352,6 +353,7 @@ class Tournament(
                     "RGLight" -> RGLightGame()
                     "Parkour" -> ParkourGame()
                     "TntBows" -> TntBowsGame()
+                    "Gifts" -> GiftsGame()
                     else -> error("No such mode...")
                 }
 
