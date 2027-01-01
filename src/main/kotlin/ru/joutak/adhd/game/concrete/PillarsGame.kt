@@ -7,6 +7,8 @@ import org.bukkit.GameRules
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.entity.Player
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import ru.joutak.adhd.ADHDPlugin
 import ru.joutak.adhd.config.map.meta.concrete.PillarsMapMeta
 import ru.joutak.adhd.game.Game
@@ -17,6 +19,7 @@ import ru.joutak.adhd.listener.FreezeListener
 import ru.joutak.adhd.world.Arena
 import ru.joutak.adhd.world.SpawnPoint
 import java.util.UUID
+import kotlin.math.floor
 
 class PillarsGame : Game() {
     lateinit var arena: Arena
@@ -38,6 +41,8 @@ class PillarsGame : Game() {
 
     private var tickCounter = 0
     private var intervalTicks = 0
+    private var roundTicks = 0
+    private var visibleLavaTopY: Int? = null
 
     private var isFinished = false
 
@@ -63,12 +68,16 @@ class PillarsGame : Game() {
             teleportToSpawn(player)
             player.inventory.clear()
             restoreStats(player)
+            announceMapModifiers(player)
         }
 
         state = GameState.RUN
 
         intervalTicks = (interval * 20).toInt()
         tickCounter = 0
+        roundTicks = 0
+        visibleLavaTopY = null
+        placeVisibleLava()
     }
 
     fun teleportToSpawn(player: Player) {
@@ -106,6 +115,10 @@ class PillarsGame : Game() {
         if (isFinished || state != GameState.RUN) return
 
         tickCounter++
+        roundTicks++
+
+        eliminateBelowHazards()
+        placeVisibleLava()
 
         if (tickCounter >= intervalTicks) {
             tickCounter = 0
@@ -120,6 +133,67 @@ class PillarsGame : Game() {
         }
         }
     }
+
+    private fun eliminateBelowHazards() {
+        val mapMeta = arena.metas["pillars"] as? PillarsMapMeta ?: return
+        val lavaY = mapMeta.risingLava?.levelAt(roundTicks / 20.0)
+
+        for (uuid in members) {
+            val player = Bukkit.getPlayer(uuid) ?: continue
+            if (!player.isOnline || player.isDead) continue
+
+            val y = player.location.y
+            if ((mapMeta.voidY != null && y <= mapMeta.voidY) || (lavaY != null && y <= lavaY)) {
+                player.health = 0.0
+            }
+        }
+    }
+
+    private fun placeVisibleLava() {
+        val lava = (arena.metas["pillars"] as? PillarsMapMeta)?.risingLava ?: return
+        val bounds = lava.bounds ?: return
+        val targetY = floor(lava.levelAt(roundTicks / 20.0)).toInt()
+        val previousTopY = visibleLavaTopY
+        if (previousTopY != null && targetY <= previousTopY) return
+
+        val world = Bukkit.getWorld(worldName) ?: return
+        val spawn = arena.spawnPoints.firstOrNull() ?: return
+        val xOffset = arenaOffset(spawn.x, bounds.minX.toDouble())
+        val zOffset = arenaOffset(spawn.z, bounds.minZ.toDouble())
+        val startY = previousTopY?.plus(1) ?: floor(lava.initialY).toInt()
+
+        for (y in startY..targetY) {
+            for (x in bounds.minX + xOffset..bounds.maxX + xOffset) {
+                for (z in bounds.minZ + zOffset..bounds.maxZ + zOffset) {
+                    val block = world.getBlockAt(x, y, z)
+                    if (block.type.isAir || block.type == Material.LAVA) {
+                        block.setType(Material.LAVA, false)
+                    }
+                }
+            }
+        }
+
+        visibleLavaTopY = targetY
+    }
+
+    private fun arenaOffset(actualCoordinate: Double, configuredCoordinate: Double): Int =
+        floor(actualCoordinate / 512.0).toInt() * 512 - floor(configuredCoordinate / 512.0).toInt() * 512
+
+    private fun announceMapModifiers(player: Player) {
+        val mapMeta = arena.metas["pillars"] as? PillarsMapMeta ?: return
+        val lava = mapMeta.risingLava ?: return
+
+        player.sendMessage(
+            Component.text("Модификатор карты: поднимающаяся лава. ", NamedTextColor.GOLD)
+                .append(Component.text(
+                    "Старт через ${formatNumber(lava.startAfterSeconds)} сек., скорость ${formatNumber(lava.speed)} блок./сек.",
+                    NamedTextColor.YELLOW,
+                )),
+        )
+    }
+
+    private fun formatNumber(value: Double): String =
+        if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
 
     private fun getRandomSet(): MutableMap<String, MutableList<Material>>? {
         val mapMeta = arena.metas["pillars"] as? PillarsMapMeta
